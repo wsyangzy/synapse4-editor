@@ -1,0 +1,2365 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Synapse 4 配置文件编辑器 · 交互原型</title>
+<style>
+  :root, :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg-app: #0d0f11;
+    --bg-panel: #14171a;
+    --bg-surface: #191919;
+    --bg-elevated: #202428;
+    --bg-hover: rgba(255, 255, 255, 0.05);
+    --bg-selected: rgba(51, 140, 237, 0.14);
+    --border-subtle: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --text-muted: #6e737a;
+
+    /* Validated dataviz palette (dark surface #191919) */
+    --series-1: #338ced; /* primary curve / active */
+    --series-2: #e76624; /* original / reference comparison curve */
+    --grid-line: #303030;
+    --axis-line: #474747;
+    --status-good: #0aac23;
+    --status-good-text: #53c556;
+    --status-warn: #fbb315;
+    --status-err: #dc3c3d;
+    --accent-razer: #44d62c; /* used strictly for subtle device/toggle chrome, never paired as chart series */
+    --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.55);
+  }
+
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg-app: #f4f5f7;
+    --bg-panel: #fbfbfc;
+    --bg-surface: #ffffff;
+    --bg-elevated: #f1f3f6;
+    --bg-hover: rgba(11, 11, 11, 0.045);
+    --bg-selected: rgba(37, 125, 224, 0.10);
+    --border-subtle: rgba(11, 11, 11, 0.09);
+    --border-strong: rgba(11, 11, 11, 0.18);
+    --text-primary: #191919;
+    --text-secondary: #666666;
+    --text-muted: #8a8f98;
+
+    /* Validated dataviz palette (light surface #ffffff) */
+    --series-1: #257de0;
+    --series-2: #f47230;
+    --grid-line: #e7e7e7;
+    --axis-line: #c2c2c2;
+    --status-good: #0aac23;
+    --status-good-text: #006c10;
+    --status-warn: #fbb315;
+    --status-err: #dc3c3d;
+    --accent-razer: #1f9d14;
+    --shadow-pop: 0 10px 28px rgba(0, 0, 0, 0.12);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: var(--bg-app);
+    color: var(--text-primary);
+    font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .app-shell {
+    display: grid;
+    grid-template-rows: 48px 1fr 28px;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  /* Header Bar */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 14px;
+    background: var(--bg-panel);
+    border-bottom: 1px solid var(--border-subtle);
+    user-select: none;
+  }
+  .brand {
+    display: flex; align-items: center; gap: 10px;
+    min-width: 0;
+  }
+  .brand-mark {
+    width: 24px; height: 24px; border-radius: 6px;
+    background: linear-gradient(135deg, #0aac23, #44d62c);
+    display: grid; place-items: center;
+    color: #0b0b0b; font-weight: 800; font-size: 13px;
+    flex-shrink: 0;
+  }
+  .brand-title { font-weight: 650; font-size: 13.5px; letter-spacing: 0.01em; white-space: nowrap; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 7px; border-radius: 999px;
+    font-size: 11px; font-weight: 600;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
+    white-space: nowrap;
+  }
+  .badge.ok { color: var(--status-good-text); border-color: rgba(10, 172, 35, 0.35); background: rgba(10, 172, 35, 0.10); }
+  .badge.warn { color: var(--text-primary); border-color: rgba(251, 179, 21, 0.45); background: rgba(251, 179, 21, 0.15); }
+  .badge.cat { color: var(--series-1); border-color: rgba(51, 140, 237, 0.35); background: rgba(51, 140, 237, 0.10); }
+
+  .toolbar-group {
+    display: flex; align-items: center; gap: 8px;
+  }
+  select, input[type="text"], input[type="number"] {
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 12.5px;
+    font-family: inherit;
+    outline: none;
+  }
+  select:focus, input:focus {
+    border-color: var(--series-1);
+    box-shadow: 0 0 0 2px rgba(51, 140, 237, 0.22);
+  }
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    font-size: 12.5px; font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { background: var(--bg-hover); border-color: var(--text-secondary); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn.primary {
+    background: var(--series-1);
+    border-color: var(--series-1);
+    color: #ffffff;
+    font-weight: 600;
+  }
+  .btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
+  .btn.ghost { background: transparent; border-color: transparent; }
+  .btn.ghost:hover:not(:disabled) { background: var(--bg-hover); border-color: var(--border-subtle); }
+  .btn.sm { padding: 3px 8px; font-size: 12px; }
+  .btn.danger { color: var(--status-err); border-color: rgba(220, 60, 61, 0.35); }
+  .btn.danger:hover:not(:disabled) { background: rgba(220, 60, 61, 0.12); }
+
+  /* Main 3-Pane Workspace */
+  .workspace {
+    display: grid;
+    grid-template-columns: 278px minmax(520px, 1fr) 330px;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /* Left Pane: Profiles + Categorized Config Tree */
+  .pane-left {
+    display: flex; flex-direction: column;
+    background: var(--bg-panel);
+    border-right: 1px solid var(--border-subtle);
+    min-height: 0;
+  }
+  .device-card {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+  }
+  .device-title { font-weight: 650; font-size: 13px; margin-bottom: 4px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .device-meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11.5px; color: var(--text-secondary); }
+  .mono { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+  .tabular { font-variant-numeric: tabular-nums; }
+
+  .section-bar {
+    padding: 8px 12px 6px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; font-weight: 650; letter-spacing: 0.04em;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+  }
+
+  .profile-list {
+    padding: 0 8px 8px;
+    display: flex; flex-direction: column; gap: 3px;
+    border-bottom: 1px solid var(--border-subtle);
+    max-height: 148px; overflow-y: auto;
+  }
+  .profile-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 6px 8px; border-radius: 6px;
+    cursor: pointer; border: 1px solid transparent;
+  }
+  .profile-item:hover { background: var(--bg-hover); }
+  .profile-item.active {
+    background: var(--bg-selected);
+    border-color: rgba(51, 140, 237, 0.38);
+  }
+  .profile-name { font-weight: 600; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .profile-sub { font-size: 11px; color: var(--text-secondary); }
+  .dirty-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--status-warn); display: inline-block; flex-shrink: 0; }
+
+  .tree-search {
+    padding: 8px 10px 6px;
+    display: flex; gap: 6px; align-items: center;
+  }
+  .tree-search input { width: 100%; padding: 5px 8px; font-size: 12px; }
+
+  .tree-scroll {
+    flex: 1; overflow-y: auto;
+    padding: 2px 6px 14px;
+  }
+  .tree-group { margin-bottom: 6px; }
+  .tree-group-hdr {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 5px 6px; border-radius: 5px;
+    cursor: pointer; font-weight: 650; font-size: 12px;
+    color: var(--text-secondary);
+    user-select: none;
+  }
+  .tree-group-hdr:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .tree-group-left { display: flex; align-items: center; gap: 6px; }
+  .caret { display: inline-block; width: 12px; text-align: center; font-size: 10px; transition: transform 120ms; }
+  .tree-group.collapsed .caret { transform: rotate(-90deg); }
+  .tree-group.collapsed .tree-children { display: none; }
+
+  .tree-node {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 4px 6px; border-radius: 5px;
+    cursor: pointer; font-size: 12.2px;
+    border: 1px solid transparent;
+    margin: 1px 0;
+  }
+  .tree-node:hover { background: var(--bg-hover); }
+  .tree-node.selected {
+    background: var(--bg-selected);
+    border-color: rgba(51, 140, 237, 0.38);
+  }
+  .tree-node-main { display: flex; align-items: center; gap: 5px; min-width: 0; flex: 1; }
+  .tree-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tree-key-hint { font-size: 10.5px; color: var(--text-muted); margin-left: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tree-val { font-size: 11px; color: var(--text-secondary); max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0; }
+  .type-tag {
+    font-size: 9.5px; font-weight: 700; padding: 1px 4px; border-radius: 3px;
+    background: var(--bg-elevated); color: var(--text-secondary);
+    border: 1px solid var(--border-subtle); flex-shrink: 0;
+  }
+  .type-tag.curve { color: var(--series-1); border-color: rgba(51, 140, 237, 0.35); }
+  .type-tag.unknown { color: var(--status-warn); border-color: rgba(251, 179, 21, 0.35); }
+
+  /* Center Pane: Visual Editor / Dynamic Sensitivity / Structured Panel */
+  .pane-center {
+    display: flex; flex-direction: column;
+    min-height: 0; overflow-y: auto;
+    padding: 14px 16px 24px;
+    gap: 14px;
+    background: var(--bg-app);
+  }
+  .breadcrumb-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    flex-wrap: wrap;
+  }
+  .breadcrumb { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-secondary); }
+  .breadcrumb strong { color: var(--text-primary); font-weight: 650; }
+
+  .card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .card-header {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  .card-title { font-size: 14.5px; font-weight: 650; margin: 0; display: flex; align-items: center; gap: 8px; }
+  .card-subtitle { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+
+  .segmented {
+    display: inline-flex;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-subtle);
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .seg-btn {
+    border: none; background: transparent;
+    color: var(--text-secondary);
+    padding: 4px 10px; border-radius: 5px;
+    font-size: 12px; font-weight: 550;
+    cursor: pointer;
+  }
+  .seg-btn:hover { color: var(--text-primary); }
+  .seg-btn.active {
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.22);
+  }
+
+  .filter-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    flex-wrap: wrap;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border-subtle);
+    margin-bottom: 10px;
+  }
+  .filter-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  .switch {
+    position: relative; display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
+    font-size: 12.5px; font-weight: 550; user-select: none;
+  }
+  .switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+  .switch-track {
+    width: 34px; height: 19px; border-radius: 999px;
+    background: var(--border-strong);
+    position: relative; transition: background 140ms;
+  }
+  .switch-track::after {
+    content: ""; position: absolute; top: 2px; left: 2px;
+    width: 15px; height: 15px; border-radius: 50%;
+    background: #ffffff; transition: transform 140ms;
+  }
+  .switch input:checked + .switch-track { background: var(--status-good); }
+  .switch input:checked + .switch-track::after { transform: translateX(15px); }
+
+  /* Curve Chart Container */
+  .chart-legend {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    flex-wrap: wrap; margin-bottom: 8px; font-size: 12px; color: var(--text-secondary);
+  }
+  .legend-items { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+  .legend-line { width: 16px; height: 2.5px; border-radius: 2px; display: inline-block; }
+  .legend-line.dashed {
+    background: repeating-linear-gradient(90deg, var(--series-2) 0 5px, transparent 5px 8px);
+    height: 2px;
+  }
+
+  .chart-wrap {
+    position: relative;
+    width: 100%;
+    background: var(--bg-surface);
+    border-radius: 8px;
+    border: 1px solid var(--border-subtle);
+    padding: 6px 4px 4px 4px;
+    user-select: none;
+  }
+  svg.curve-svg {
+    display: block;
+    width: 100%;
+    height: 320px;
+    overflow: visible;
+    cursor: crosshair;
+  }
+  .chart-tooltip {
+    position: absolute;
+    pointer-events: none;
+    background: var(--bg-panel);
+    border: 1px solid var(--border-strong);
+    border-radius: 7px;
+    padding: 7px 10px;
+    box-shadow: var(--shadow-pop);
+    font-size: 12px;
+    z-index: 20;
+    min-width: 165px;
+    display: none;
+  }
+  .tt-head { font-size: 11px; color: var(--text-secondary); margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+  .tt-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 2px 0; }
+  .tt-key { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 11.5px; }
+  .tt-val { font-weight: 650; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+
+  .chart-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    flex-wrap: wrap; margin-top: 8px; font-size: 11.5px; color: var(--text-secondary);
+  }
+
+  /* Points Table (direct manual editing + 2-decimal precision) */
+  .points-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+  .points-table th {
+    text-align: left;
+    font-size: 11px; font-weight: 650;
+    color: var(--text-secondary);
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .points-table td {
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--border-subtle);
+    vertical-align: middle;
+  }
+  .points-table tr.selected-row { background: var(--bg-selected); }
+  .points-table tr:hover { background: var(--bg-hover); }
+  .num-input {
+    width: 92px;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+  .raw-float-note {
+    font-size: 11px; color: var(--text-muted);
+    font-family: ui-monospace, Consolas, monospace;
+  }
+
+  /* Generic Form / Structured Config Cards */
+  .form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 10px;
+  }
+  .field-box {
+    background: var(--bg-panel);
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .field-label { font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .field-raw-key { font-size: 10.5px; color: var(--text-muted); font-family: ui-monospace, Consolas, monospace; }
+  .field-desc { font-size: 11px; color: var(--text-secondary); }
+
+  /* Right Pane: Inspector / Hash / LUT / JSON Diff */
+  .pane-right {
+    display: flex; flex-direction: column;
+    background: var(--bg-panel);
+    border-left: 1px solid var(--border-subtle);
+    min-height: 0;
+  }
+  .tabs {
+    display: flex; border-bottom: 1px solid var(--border-subtle);
+    padding: 0 8px; gap: 2px;
+  }
+  .tab-btn {
+    border: none; background: transparent;
+    color: var(--text-secondary);
+    padding: 9px 10px; font-size: 12px; font-weight: 600;
+    cursor: pointer; border-bottom: 2px solid transparent;
+  }
+  .tab-btn:hover { color: var(--text-primary); }
+  .tab-btn.active { color: var(--text-primary); border-bottom-color: var(--series-1); }
+
+  .right-scroll {
+    flex: 1; overflow-y: auto;
+    padding: 12px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .kv-list { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+  .kv-row { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .kv-k { color: var(--text-secondary); flex-shrink: 0; }
+  .kv-v { text-align: right; word-break: break-all; }
+
+  .hash-box {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: 7px;
+    padding: 8px 10px;
+    font-size: 11.5px;
+    display: flex; flex-direction: column; gap: 5px;
+  }
+  .code-block {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: 7px;
+    padding: 10px;
+    font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+    font-size: 11.5px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 460px;
+    overflow: auto;
+    color: var(--text-primary);
+  }
+  .lut-table-wrap {
+    max-height: 440px;
+    overflow-y: auto;
+    border: 1px solid var(--border-subtle);
+    border-radius: 7px;
+    background: var(--bg-surface);
+  }
+  .lut-table {
+    width: 100%; border-collapse: collapse;
+    font-size: 11.5px; font-variant-numeric: tabular-nums;
+  }
+  .lut-table th {
+    position: sticky; top: 0;
+    background: var(--bg-elevated);
+    padding: 5px 8px; text-align: left;
+    color: var(--text-secondary);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .lut-table td {
+    padding: 4px 8px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  /* Bottom Statusbar */
+  .statusbar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 12px;
+    background: var(--bg-panel);
+    border-top: 1px solid var(--border-subtle);
+    font-size: 11.5px;
+    color: var(--text-secondary);
+  }
+  .status-left, .status-right { display: flex; align-items: center; gap: 12px; }
+  .pill-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: 4px; }
+
+  .toast {
+    position: fixed; bottom: 38px; right: 18px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-pop);
+    padding: 8px 12px; border-radius: 8px;
+    font-size: 12.5px; z-index: 50;
+    display: none;
+  }
+
+  .drop-overlay {
+    position: fixed; inset: 0;
+    background: rgba(13, 15, 17, 0.78);
+    backdrop-filter: blur(3px);
+    display: none; place-items: center;
+    z-index: 100;
+  }
+  .drop-box {
+    border: 2px dashed var(--series-1);
+    background: var(--bg-surface);
+    padding: 28px 40px; border-radius: 14px;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <!-- TOPBAR -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">S4</div>
+      <span class="brand-title">Synapse 4 配置编辑器</span>
+      <span class="badge">离线原型 · 可直接读写 .synapse4</span>
+    </div>
+
+    <div class="toolbar-group">
+      <label for="sampleSelect" style="font-size:12px;color:var(--text-secondary)">示例文件:</label>
+      <select id="sampleSelect" title="切换 resources 目录中的真实导出配置"></select>
+      <button class="btn" id="btnOpenFile">打开 .synapse4…</button>
+      <input type="file" id="fileInput" accept=".synapse4,.json" style="display:none" />
+      <button class="btn" id="btnReset" title="恢复当前文件为加载时状态">还原修改</button>
+      <button class="btn primary" id="btnExport">导出 .synapse4（自动重算 MD5）</button>
+      <button class="btn ghost" id="btnTheme" title="切换深色 / 浅色主题">浅色</button>
+    </div>
+  </header>
+
+  <!-- 3-PANE WORKSPACE -->
+  <div class="workspace">
+    <!-- LEFT PANE: Device + Profiles + Categorized Config Tree -->
+    <aside class="pane-left">
+      <div class="device-card">
+        <div class="device-title">
+          <span id="devName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">—</span>
+          <span class="badge cat" id="devCategory">—</span>
+        </div>
+        <div class="device-meta">
+          <span>PID: <strong class="mono" id="devPid">—</strong></span>
+          <span>Macros: <strong class="tabular" id="devMacros">0</strong></span>
+          <span id="devFile" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%"></span>
+        </div>
+      </div>
+
+      <div class="section-bar">
+        <span>配置文件 (Profiles)</span>
+        <span class="tabular" id="profileCount">0</span>
+      </div>
+      <div class="profile-list" id="profileList"></div>
+
+      <div class="section-bar" style="padding-bottom:2px;">
+        <span>配置树（驱动分类 + 通用节点）</span>
+        <button class="btn ghost sm" id="btnExpandAll" style="padding:1px 5px;font-size:11px;">全部展开</button>
+      </div>
+      <div class="tree-search">
+        <input type="text" id="treeFilter" placeholder="过滤配置项 / 字段名 (如 dpi, snapTap, points)…" />
+      </div>
+      <div class="tree-scroll" id="configTree"></div>
+    </aside>
+
+    <!-- CENTER PANE: Contextual Visual Editor -->
+    <main class="pane-center" id="centerPane"></main>
+
+    <!-- RIGHT PANE: Inspector / MD5 Hash / 250-LUT Table / Raw JSON -->
+    <aside class="pane-right">
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="inspect">属性与校验</button>
+        <button class="tab-btn" data-tab="lut">250 点查找表</button>
+        <button class="tab-btn" data-tab="json">原始 JSON</button>
+      </div>
+      <div class="right-scroll" id="rightPane"></div>
+    </aside>
+  </div>
+
+  <!-- BOTTOM STATUSBAR -->
+  <footer class="statusbar">
+    <div class="status-left">
+      <span><span class="pill-dot" id="statusHashDot" style="background:var(--status-good)"></span><span id="statusHashText">MD5 校验通过</span></span>
+      <span id="statusCurveInfo"></span>
+    </div>
+    <div class="status-right">
+      <span>拖拽点位精度：<strong>0.01（两位小数）</strong></span>
+      <span>算法：Fritsch-Carlson 单调三次样条 · 1000→250 重采样</span>
+    </div>
+  </footer>
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="drop-overlay" id="dropOverlay">
+  <div class="drop-box">
+    <div style="font-size:16px;font-weight:650;margin-bottom:6px;">拖放 .synapse4 文件到此处即可解析</div>
+    <div style="color:var(--text-secondary);font-size:12.5px;">纯本地内存解析与编辑，不上传任何配置</div>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+   1. Pure JS MD5 (RFC 1321) + Canonical JSON (stableStringify)
+   Verified 7/7 exact match against real Synapse 4 exports
+   ============================================================ */
+function md5(str) {
+  const utf8 = new TextEncoder().encode(str);
+  const bitLen = utf8.length * 8;
+  const padLen = ((56 - (utf8.length + 1) % 64) + 64) % 64;
+  const buf = new Uint8Array(utf8.length + 1 + padLen + 8);
+  buf.set(utf8);
+  buf[utf8.length] = 0x80;
+  const dv = new DataView(buf.buffer);
+  dv.setUint32(buf.length - 8, bitLen >>> 0, true);
+  dv.setUint32(buf.length - 4, Math.floor(bitLen / 0x100000000) >>> 0, true);
+
+  let a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
+  const S = [
+    7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22,
+    5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20,
+    4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23,
+    6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21
+  ];
+  const K = new Uint32Array(64);
+  for (let i = 0; i < 64; i++) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 0x100000000) >>> 0;
+  const M = new Uint32Array(16);
+
+  for (let off = 0; off < buf.length; off += 64) {
+    for (let j = 0; j < 16; j++) M[j] = dv.getUint32(off + j * 4, true);
+    let A = a0, B = b0, C = c0, D = d0;
+    for (let i = 0; i < 64; i++) {
+      let F, g;
+      if (i < 16) { F = (B & C) | ((~B) & D); g = i; }
+      else if (i < 32) { F = (D & B) | ((~D) & C); g = (5 * i + 1) % 16; }
+      else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) % 16; }
+      else { F = C ^ (B | (~D)); g = (7 * i) % 16; }
+      const tmp = (F + A + K[i] + M[g]) >>> 0;
+      A = D; D = C; C = B;
+      const s = S[i];
+      B = (B + ((tmp << s) | (tmp >>> (32 - s)))) >>> 0;
+    }
+    a0 = (a0 + A) >>> 0; b0 = (b0 + B) >>> 0; c0 = (c0 + C) >>> 0; d0 = (d0 + D) >>> 0;
+  }
+  const out = new Uint8Array(16);
+  const odv = new DataView(out.buffer);
+  odv.setUint32(0, a0, true); odv.setUint32(4, b0, true); odv.setUint32(8, c0, true); odv.setUint32(12, d0, true);
+  return Array.from(out).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function stableStringify(node) {
+  if (node === null || typeof node !== 'object') return JSON.stringify(node);
+  if (Array.isArray(node)) return '[' + node.map(stableStringify).join(',') + ']';
+  const keys = Object.keys(node).sort();
+  return '{' + keys.map(k => JSON.stringify(k) + ':' + stableStringify(node[k])).join(',') + '}';
+}
+
+function b64DecodeUtf8(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder('utf-8').decode(bytes);
+}
+
+function b64EncodeUtf8(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+/* ============================================================
+   2. Dynamic Sensitivity Spline Engine (Bit-exact match 1000/1000)
+   Fritsch-Carlson Monotone Cubic Spline + 1000->250 resampling
+   ============================================================ */
+const PRESET_TEMPLATES = {
+  0: { name: '经典 (Classic)', points: [{x:0,y:1},{x:20,y:1.1},{x:40,y:1.2},{x:70,y:1.35},{x:100,y:1.5}] },
+  1: { name: '自然 (Natural)', points: [{x:0,y:1},{x:11,y:1.45},{x:20,y:1.5},{x:35,y:1.5},{x:100,y:1.5}] },
+  2: { name: '跳跃 (Jump)',    points: [{x:0,y:1},{x:9,y:1},{x:21,y:1.5},{x:24,y:1.5},{x:100,y:1.5}] },
+};
+
+function endSlope(h0, h1, d0, d1) {
+  const s = ((2 * h0 + h1) * d0 - h0 * d1) / (h0 + h1);
+  if (Math.sign(s) !== Math.sign(d0)) return 0;
+  if (Math.sign(d0) !== Math.sign(d1) && Math.abs(s) > Math.abs(3 * d0)) return 3 * d0;
+  return s;
+}
+
+function buildMonotoneSpline(points) {
+  const pts = [...points].sort((a, b) => a.x - b.x);
+  const n = pts.length;
+  if (n < 2) return () => (n === 1 ? pts[0].y : 1);
+  const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+  const h = [], d = [];
+  for (let i = 0; i < n - 1; i++) {
+    const hi = Math.max(xs[i + 1] - xs[i], 1e-9);
+    h.push(hi);
+    d.push((ys[i + 1] - ys[i]) / hi);
+  }
+  const t = new Array(n).fill(0);
+  if (n === 2) {
+    t[0] = d[0]; t[1] = d[0];
+  } else {
+    for (let i = 1; i < n - 1; i++) {
+      if (Math.abs(d[i - 1]) < Number.EPSILON || Math.abs(d[i]) < Number.EPSILON || Math.sign(d[i]) !== Math.sign(d[i - 1])) {
+        t[i] = 0;
+      } else {
+        const w1 = 2 * h[i] + h[i - 1];
+        const w2 = h[i] + 2 * h[i - 1];
+        t[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i]);
+      }
+    }
+    t[0] = endSlope(h[0], h[1], d[0], d[1]);
+    t[n - 1] = endSlope(h[n - 2], h[n - 3], d[n - 2], d[n - 3]);
+  }
+  const c0 = [], c1 = [], c2 = [], c3 = [];
+  for (let i = 0; i < n - 1; i++) {
+    c0.push(ys[i]);
+    c1.push(t[i]);
+    c2.push((3 * (ys[i + 1] - ys[i]) / h[i] - 2 * t[i] - t[i + 1]) / h[i]);
+    c3.push((2 * (ys[i] - ys[i + 1]) / h[i] + t[i] + t[i + 1]) / (h[i] * h[i]));
+  }
+  return (x) => {
+    if (x <= xs[0]) return ys[0];
+    if (x >= xs[n - 1]) return ys[n - 1];
+    let seg = 0;
+    for (let i = n - 2; i >= 0; i--) {
+      if (x >= xs[i]) { seg = i; break; }
+    }
+    const dx = x - xs[seg];
+    return c0[seg] + dx * (c1[seg] + dx * (c2[seg] + dx * c3[seg]));
+  };
+}
+
+function computeLut250(points) {
+  const pts = [...points].sort((a, b) => a.x - b.x);
+  const evalFn = buildMonotoneSpline(pts);
+  const lastX = pts[pts.length - 1].x;
+  const dense = [];
+  for (let k = 0; k < 1000; k++) {
+    const x = (k * lastX) / 999;
+    dense.push([x, evalFn(x)]);
+  }
+  const out = new Array(250).fill(0);
+  let last = pts[0].y;
+  for (let speed = 1; speed <= 250; speed++) {
+    for (let k = 0; k < 1000; k++) {
+      const [xk, yk] = dense[k];
+      if (Math.round(xk) === speed) { last = yk; break; }
+      if (xk > speed) break;
+    }
+    out[speed - 1] = last;
+  }
+  return out;
+}
+
+function round2(v) {
+  return Math.round(v * 100) / 100;
+}
+
+/* ============================================================
+   3. Universal Driver Schema Dictionary (Known + Generic Fallback)
+   Classifies known Synapse 4 fields into driver-authentic groups,
+   while recursively parsing ANY unknown field from other Razer devices.
+   ============================================================ */
+const DRIVER_GROUPS = [
+  {
+    id: 'performance',
+    label: '性能与传感',
+    desc: '灵敏度、DPI 阶段、轮询率、动态灵敏度曲线、磁轴触发与死区',
+    keys: [
+      'dynamicSensitivity', 'dpi', 'dpiStages', 'pollingRate', 'pollingRateWireless',
+      'inGamePollingRate', 'rotation', 'selectedSensitivityMatcher',
+      'actuationPoint', 'continuousRapidTrigger', 'bottomDeadzone', 'calibratedKeys'
+    ]
+  },
+  {
+    id: 'keys',
+    label: '按键与自定义',
+    desc: '按键映射、Snap Tap、双键优先级、游戏模式、宏与侧键',
+    keys: [
+      'mappings', 'sidePanelMappings', 'snapTap', 'singleKeySnapTap',
+      'dualKeypressPriority', 'interruptKey', 'gamingMode', 'macro',
+      'isEnableKeyboardKeys', 'isGamepadOverride'
+    ]
+  },
+  {
+    id: 'lighting',
+    label: '灯光与指示灯',
+    desc: 'Chroma 快速灯效、亮度、休眠关灯与指示灯状态',
+    keys: ['quickEffects', 'brightness', 'switchOffLighting', 'indicatorLedStatus']
+  },
+  {
+    id: 'power',
+    label: '电源与节能',
+    desc: '无线休眠等待时间、低电量节能阈值',
+    keys: ['lowPowerMode', 'powerSavingValue']
+  },
+  {
+    id: 'meta',
+    label: '配置文件元数据',
+    desc: 'Profile GUID 与显示名称',
+    keys: ['name', 'guid']
+  },
+  {
+    id: 'extended',
+    label: '其他扩展配置项（通用解析）',
+    desc: '来自其他雷蛇设备或新版本驱动的未知字段，自动按树形通用读写',
+    keys: []
+  }
+];
+
+const FIELD_META = {
+  guid: { label: '配置标识 (GUID)', desc: 'Synapse 4 内部唯一配置文件 UUID' },
+  name: { label: '配置名称', desc: '导入驱动后显示的配置文件名称（同步更新外层 name）' },
+  dpi: { label: '当前 DPI', desc: '基础 X / Y 轴灵敏度（未启用多档 DPI 时生效）' },
+  dpiStages: { label: 'DPI 阶段表', desc: '最多 5 档可切换 DPI 及独立 X/Y 轴开关' },
+  pollingRate: { label: '有线轮询率 (Hz)', desc: '有线模式回报率', options: [125, 250, 500, 1000, 2000, 4000, 8000] },
+  pollingRateWireless: { label: '无线轮询率 (Hz)', desc: '2.4G / HyperPolling 无线回报率', options: [125, 250, 500, 1000, 2000, 4000, 8000] },
+  inGamePollingRate: { label: '游戏内轮询率', desc: '切入游戏窗口时自动切换的回报率设置' },
+  rotation: { label: '鼠标旋转角度校正', desc: '传感器轴向偏转补偿角度（°）' },
+  selectedSensitivityMatcher: { label: '灵敏度匹配器', desc: 'Sensitivity Matcher 关联配置' },
+  dynamicSensitivity: { label: '动态灵敏度曲线', desc: '输入速度 (counts/ms) 到输出/输入比率的硬件加速曲线', widget: 'dynamicSensitivity' },
+  lowPowerMode: { label: '低电量模式阈值 (%)', desc: '电量低于该百分比时自动切换至低功耗模式' },
+  powerSavingValue: { label: '无线休眠时间 (分钟)', desc: '无操作后自动进入节能休眠的等待分钟数' },
+  quickEffects: { label: '快速灯效', desc: 'Chroma 快速灯光效果 ID 与参数' },
+  indicatorLedStatus: { label: '指示灯状态', desc: '接收器 / 机身 LED 指示模式' },
+  brightness: { label: '灯光亮度', desc: '背光开关与亮度百分比' },
+  switchOffLighting: { label: '自动关闭灯光', desc: '息屏或空闲时关闭设备灯光' },
+  mappings: { label: '按键映射表', desc: '自定义按键绑定、单键触发键程与 Rapid Trigger 参数' },
+  sidePanelMappings: { label: '侧面板映射', desc: '可换侧键模块映射配置' },
+  actuationPoint: { label: '全局触发点 (mm)', desc: '磁轴键盘全局触发 / 重置行程' },
+  continuousRapidTrigger: { label: '连续快速触发', desc: 'Rapid Trigger 连续模式开关' },
+  bottomDeadzone: { label: '底部死区', desc: '按键触底死区预设 (normal / medium / responsive)' },
+  snapTap: { label: 'Razer Snap Tap', desc: 'SOCD 对向按键优先响应规则' },
+  singleKeySnapTap: { label: '单键 Snap Tap', desc: '单键触发优先级配置' },
+  dualKeypressPriority: { label: '双键按压优先级', desc: '多键同时输入时的优先级列表' },
+  interruptKey: { label: '中断键配置', desc: '按键中断行为配置' },
+  gamingMode: { label: '游戏模式', desc: '禁用 Win / Alt+Tab / Alt+F4 与自定义组合键' },
+  macro: { label: '宏绑定', desc: '关联宏映射表' },
+  calibratedKeys: { label: '已校准按键', desc: '磁轴单键校准数据' },
+  isEnableKeyboardKeys: { label: '启用键盘输入', desc: '模拟轴模式下是否同时输出标准键盘键码' },
+  isGamepadOverride: { label: '手柄覆盖模式', desc: '模拟轴手柄输入覆盖开关' },
+  points: { label: '控制点坐标', desc: '动态灵敏度曲线控制点 (x, y)' },
+  customSensorAccelerations: { label: '250 点查找表 (LUT)', desc: '速度 1..250 counts/ms 的实际硬件乘数表，随控制点自动重算' },
+  state: { label: '启用状态', desc: '0 = 关闭，1 = 开启' },
+  mode: { label: '曲线模式', desc: '0 = 经典，1 = 自然，2 = 跳跃，3 = 自定义' },
+  templateId: { label: '模板编号', desc: '0 = 经典，1 = 自然，2 = 跳跃，3 = 无' },
+};
+
+const KNOWN_PRODUCTS = {
+  192: 'Razer Viper V3 Pro',
+  193: 'Razer Viper V3 Pro (Wireless)',
+  746: 'Razer Huntsman V3 HE Magnetic Tenkeyless 8KHz'
+};
+
+/* ============================================================
+   4. Real Sample Data (Embedded from workspace resources/*.synapse4)
+   ============================================================ */
+const SAMPLES = {"v3p_1600×0.175.synapse4":{"productId":192,"deviceName":"","category":"MOUSE","profiles":[{"name":"默认","payload":"eyJndWlkIjoiMmVlMGFhYjktNWI5OC00ZTg3LWIyNWUtNDdiZjI4MjFiNzQ4IiwibmFtZSI6Ium7mOiupCIsImRwaSI6eyJ4Ijo4MDAsInkiOjgwMH0sInF1aWNrRWZmZWN0cyI6eyJzZWxlY3RlZEVmZmVjdElkIjozfSwibWFwcGluZ3MiOltdLCJkcGlTdGFnZXMiOnsic3RhZ2VzIjpbeyJ4Ijo0MDAsInkiOjQwMCwiaW5kZXBlbmRlbnQiOmZhbHNlLCJ2aXNpYmxlIjp0cnVlfSx7IngiOjgwMCwieSI6ODAwLCJpbmRlcGVuZGVudCI6ZmFsc2UsInZpc2libGUiOmZhbHNlfSx7IngiOjE2MDAsInkiOjE2MDAsImluZGVwZW5kZW50IjpmYWxzZSwidmlzaWJsZSI6dHJ1ZX0seyJ4IjozMjAwLCJ5IjozMjAwLCJpbmRlcGVuZGVudCI6ZmFsc2UsInZpc2libGUiOmZhbHNlfSx7IngiOjY0MDAsInkiOjY0MDAsImluZGVwZW5kZW50IjpmYWxzZSwidmlzaWJsZSI6ZmFsc2V9XSwiYWN0aXZlIjozLCJlbmFibGUiOmZhbHNlLCJjb3VudCI6Mn0sImluR2FtZVBvbGxpbmdSYXRlIjp7InN0YXRlIjoxLCJ3aXJlZCI6MTAwMCwid2lyZWxlc3MiOjQwMDB9LCJwb2xsaW5nUmF0ZSI6MTAwMCwicG9sbGluZ1JhdGVXaXJlbGVzcyI6NDAwMCwibG93UG93ZXJNb2RlIjozMCwicG93ZXJTYXZpbmdWYWx1ZSI6NSwic2VsZWN0ZWRTZW5zaXRpdml0eU1hdGNoZXIiOiIiLCJyb3RhdGlvbiI6eyJpc0VuYWJsZWQiOmZhbHNlLCJ2YWx1ZSI6LTJ9LCJkeW5hbWljU2Vuc2l0aXZpdHkiOnsic3RhdGUiOjEsIm1vZGUiOjMsImN1c3RvbVNlbnNvckFjY2VsZXJhdGlvbnMiOlsxLjAwMDAwNDI1ODI4NDQxNiwxLjAwMDAzMDUxMzc2OTY5MDgsMS4wMDAwNjkwNzQ3MjY3MjQsMS4wMDAxMzk2Nzk2MzYyODg1LDEuMDAwMjM1Njg2NDUxOTk2LDEuMDAwMzU3NjQwNDE0NjI3NSwxLjAwMDQ3NDI1MTkzMjMyMywxLjAwMDY0NDI4NDc2NjE4NiwxLjAwMDg0MTc5MTQyMTE1OTgsMS4wMDEwNjczMTcxMzgwMjU1LDEuMDAxMjY4Mjc3ODM3ODg1MiwxLjAwMTU0NTYxMTg3MjkyNDIsMS4wMDE4NTI0OTE2NDQwNDE5LDEuMDAyMTg5NDYyMzkyMDE5MywxLjAwMjU1NzA2OTM1NzYzNywxLjAwMjg3MzU3OTQwODYzNzQsMS4wMDMyOTc3MDU1NzI3NzY1LDEuMDAzNzUzOTk0NjI4NzQyOCwxLjAwODE3MzI2NzI3MzcwOTIsMS4wMTk1MTY0NjIwOTU5Mjk0LDEuMDQxODg3NjAwNDgzOTk5NCwxLjA3MTM1MjMwNDI3MzA4MTUsMS4xMDU3NTgyNjg3MDIwMDQsMS4xMzUzOTQzOTkxMDYzMiwxLjE3MzI3MDgyNDY4ODgwMzMsMS4yMTAwNjIwNTc1Nzk4NDY5LDEuMjQzNjE1NzkzMDE4Mjc5NCwxLjI2NjY4MTQzNDQwMzYzODYsMS4yODg5ODM4NjY0MjkyMTkyLDEuMzAyMDIyMzQ3NjcwOTA4NywxLjMwNjYxMjQxNzk3NTY0MzUsMS4zMDk3NTA0ODEwODYxMzA3LDEuMzEzNTcxMTQxNzgyODkxMiwxLjMxNzI4MDUzNzgzODA1MTQsMS4zMjA4ODA3ODgzMTU3ODgsMS4zMjQzNzQwMTIyODAyNzgzLDEuMzI3MDkyOTU2MzczNDU5NywxLjMzMDM5ODg3MjY1NTgzMTYsMS4zMzM2MDM2OTU4MDQ2NTIsMS4zMzY3MDk1NDQ4ODQwOTc1LDEuMzM5MTI0Mzg2ODI4ODMxMiwxLjM0MjA1NzQyMjYyNTEyOCwxLjM0NDg5NzQxNzczMTc0NTIsMS4zNDc2NDY0OTEyMTI4NTk2LDEuMzQ5NzgxNzEwNDM4NTE2MSwxLjM1MjM3MjQ2NTAzNTQ1MSwxLjM1NDg3ODIzMTM4NjU3ODQsMS4zNTczMDExMjg1NTYwNzQ4LDEuMzU5MTgxMjA0NDkyMDI0NiwxLjM2MTQ2MDI3NzE3NjMxMSwxLjM2MzY2MjQxNDA1ODY2MTUsMS4zNjU3ODk3MzQyMDMyNTMyLDEuMzY3NDM5MTQ2Mjc4ODY2OSwxLjM2OTQzNzEzNjMzNzIxOCwxLjM3MTM2NjI0MzAzNzUwNTMsMS4zNzMyMjg1ODU0NDM5MDU1LDEuMzc1MDI2MjgyNjIwNTk1NSwxLjM3NjQxOTMxOTgwNzY4MjgsMS4zNzgxMDU5OTU2MTI2MTk4LDEuMzc5NzMzOTU5NTY3NTQxNywxLjM4MTMwNTMzMDczNjYyNTIsMS4zODI1MjMxMDQ4NzcyMTUzLDEuMzgzOTk3OTQ5MDczNTE1NSwxLjM4NTQyMjEzMzg2MzY3MjMsMS4zODY3OTc3NzgzMTE4NjI4LDEuMzg3ODY0NzY4ODM1MzI2MywxLjM4OTE1ODM4MDcwOTcwMjUsMS4zOTA0MDkzODU2MjE4MDc4LDEuMzkxNjE5OTAyNjM1ODE4MywxLjM5MjU2MDU4ODk3MTUyNTYsMS4zOTM3MDM1Njc4MTA2OTE3LDEuMzk0ODExOTkyMTMxNDU4MSwxLjM5NTg4Nzk4MDk5ODAwMiwxLjM5NjcyNjg0MjU3NTMyMzksMS4zOTc3NDk3ODc2NjU5OTI4LDEuMzk4NzQ2MjMwNjgyMTMzOSwxLjM5OTcxODI5MDY4NzkyNDYsMS40MDA0Nzk4MDY5MzYyMzE0LDEuNDAxNDEzMzE3NTY1MTE2MiwxLjQwMjMyODM3ODU2MzM0NTYsMS40MDMyMjcxMDg5OTUwOTYsMS40MDQxMTE2Mjc5MjQ1NDQ1LDEuNDA0ODEwNDM0Nzk3NTcyNywxLjQwNTY3NDcxMzA2NDYwMzIsMS40MDY1MzA3MTMyMDkwMjY4LDEuNDA3MzgwNTU0Mjk1MDIwMiwxLjQwODA1NzQxNjY1Mjg3MiwxLjQwODkwMTUxMTQ3NTQxNywxLjQwOTc0NTM4MDYxOTIyNywxLjQxMDU5MTE0MzE0ODQ3ODgsMS40MTEyNzA1NDA0MjA1MjUyLDEuNDEyMTI1MDUxMDg1Mjk3OCwxLjQxMjk4NzM4ODUxNTIwNzMsMS40MTM4NTk2NzE3NzQ0MzA3LDEuNDE0NTY2MDgzMzkwMDQyLDEuNDE1NDYxNjA5MTgzNzU1NSwxLjQxNjM3MzAxNDE4NjQ3OCwxLjQxNzMwMjQxNzQ2MjM4NiwxLjQxODA2MDMyMjg1MDkzMywxLjQxOTAyNzQ2MzA2MDMwMDgsMS40MjAwMTg1MzQ5MjI1NDk0LDEuNDIxMDM1NjU3NTAxODU1NSwxLjQyMjA4MDk0OTg2MjM5NTksMS40MjI5Mzg4OTAwMDQ0NDM3LDEuNDI0MDQwMjI4MDEyOTMxNiwxLjQyNTE3NTY2OTE4MjM0OSwxLjQyNjM0NzMzMjU3Njg3MjUsMS40MjczMTIxNjczMDU2OTQ4LDEuNDI4NTU0MzcwNzQ3MTM1LDEuNDI5ODM4NzI5NzkzMzc3LDEuNDMxMTY3MzYzNTA4NTk2OSwxLjQzMjI2MzU3MjI1MzU2NDIsMS40MzM2NzcyNDA0MTQ2NzAzLDEuNDM1MTQxMTE2NjI0NDQ5OSwxLjQzNjY1NzMxOTk0NzA3OTYsMS40Mzc5MDkzODIxMzc1NjIxLDEuNDM5NTI1MTE0MzA1MDQ3NiwxLjQ0MTE5OTEwNjk2NTA3OCwxLjQ0MjkzMzQ3OTE4MTgzMDcsMS40NDQzNjU4NzQyNDcxOTk0LDEuNDQ2MjE0MjY5NzA3Nzc3MSwxLjQ0ODEyODk3ODEwNDc3MiwxLjQ1MDExMjExODUwMjM2MDQsMS40NTE3NDkzMjU4NzE5ODU4LDEuNDUzODYwOTgyNzU0NzQ3MywxLjQ1NjAyMTk4OTUwMzYzNDIsMS40NTgyMDg1Nzc2NTA5NjY4LDEuNDYwNDIwNTU1NTE4MjA3LDEuNDYyMjA4Mjg5NjAyMzU0NSwxLjQ2NDQ2NTQ4NTkzNTUxMSwxLjQ2Njc0NzUzNTI4ODY2NzQsMS40NjkwNTQyNDU5ODMyODUsMS40NzA5MTcyNDE4OTY4NTMsMS40NzMyNjc4NTk5NzYxODQsMS40NzU2NDI2MDI2OTcwNjg0LDEuNDc4MDQxMjc4MzgwOTY4LDEuNDc5OTc3MzIxODUzNDgwNiwxLjQ4MjQxODU5Mzg0MDg5MDMsMS40ODQ4ODMyNjIwOTE0MDc2LDEuNDg3MzcxMTM0OTI2NDkzOCwxLjQ4OTM3ODAxMTY4NzQ3NDQsMS40OTE5MDcxNjk3NDQ4Njc4LDEuNDk0NDU4OTk1Njg2OTIyMywxLjQ5NzAzMzI5NzgzNTA5OTgsMS40OTkxMDg3OTM2MTQwNzIzLDEuNTAxNzIzMDY5OTAzMzUzNywxLjUwNDM1OTI4NTY5ODg1MDQsMS41MDcwMTcyNDkzMjIwMjM3LDEuNTA5Njk2NzY5MDk0MzM1LDEuNTExODU1Nzc2NTMxNTg1OSwxLjUxNDU3MzYxNDM0MjQyOSwxLjUxNzMxMjQ3MTYwMjUwMywxLjUyMDA3MjE1NjYzMzI2ODcsMS41MjIyOTQ3NzE4NDQ4MDE5LDEuNTI1MDkxNDYzODMyODk2MywxLjUyNzkwODQ0Njg5MTc3NTIsMS41MzA3NDU1MjkzNDI5LDEuNTMzMDI5NTM4MDU4MjM4OCwxLjUzNTkwMjMxNjM4NTQ4OTIsMS41Mzg3OTQ2NTc0MDUwNzc3LDEuNTQxNzA2MzY5NDM4NDY2LDEuNTQ0MDQ5NTU3Mzg3MTM0NywxLjU0Njk5NTY1NDIxNTQ0NTUsMS41NDk5NjA1ODUzNTc2NDg2LDEuNTUyOTQ0MTU5MTM1MjA1LDEuNTU1MzQ0MzEyMDQ2NzI3LDEuNTU4MzYwOTU5NTM4MDAyOCwxLjU2MTM5NTcxMjk2NDcyNDcsMS41NjQ0NDgzODA2NDgzNTQsMS41Njc1MTg3NzA5MTAzNTIyLDEuNTY5OTg3NzE0NTY4Mzk4NywxLjU3MzA4OTUyMjQ0MTU0NCwxLjU3NjIwODUxNjE5MzE1MDcsMS41NzkzNDQ1MDQxNDQ2ODAzLDEuNTgxODY1NDAxNTIxODcwNSwxLjU4NTAzMTQ5NjAwMzM0NCwxLjU4ODIxNDA0Nzk4NDgzMjgsMS41OTE0MTI4NjU3ODc3OTgyLDEuNTkzOTgzNTAyNjEzNjU2LDEuNTk3MjExMTE1ODY1MzYyNCwxLjYwMDQ1NDQ1ODIzODYzNzcsMS42MDM3MTMzMzgwNTQ5NDM4LDEuNjA2MzMxNTAwMDU4OTkyNiwxLjYwOTYxNzg2NDI0MjgzNjUsMS42MTI5MTkyMjkxNjk4MDMxLDEuNjE2MjM1NDAzMTYxMzU0MiwxLjYxODg5ODg3NjA3MzExNzgsMS42MjIyNDEyMjMzNTEwMDM3LDEuNjI1NTk3ODQyOTkzNTY2NSwxLjYyODk2ODU0MzMyMjI2NzEsMS42MzE2NzUxMTI4NzEyNjk0LDEuNjM1MDcwNjc1NDA1MTAyLDEuNjM4NDc5NzgxOTI1MTY1MywxLjY0MTkwMjI0MDc1MjkyMDIsMS42NDUzMzc4NjAyMDk4MjkyLDEuNjQ4MDk1NzAyNjIwMzY4OSwxLjY1MTU1NDUyODE3OTgzNzIsMS42NTUwMjU5Nzc2Njg1NTEyLDEuNjU4NTA5ODU5NDA3OTcyOCwxLjY2MTMwNTc4NzIxMjA0MTQsMS42NjQ4MTE1NjM5NzI4MTk0LDEuNjY4MzI5MjM2Mjg0Mzk3LDEuNjcxODU4NjEyNDY4MjM2MiwxLjY3NDY5MDQxMTM5NTM1NzYsMS42NzgyNDAzNzE1MTkzNSwxLjY4MTgwMTQ5ODgxNTY5NiwxLjY4NTM3MzYwMTYwNTg1NywxLjY4ODIzOTA1NzM4NTU1NDgsMS42OTE4MzA0MzMwMzQ2NjYzLDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1LDEuNjk1NDMyMjQ3NDc3Njg1XSwicG9pbnRzIjpbeyJ4IjowLCJ5IjoxfSx7IngiOjE3Ljg0NjUzNDY1MzQ2NTM0NCwieSI6MS4wMDM4NDYxNTM4NDYxNTM4fSx7IngiOjI5Ljk0MDU5NDA1OTQwNTk0LCJ5IjoxLjMwMzg0NjE1Mzg0NjE1Mzl9LHsieCI6MTI0LjU0NDU1NDQ1NTQ0NTU0LCJ5IjoxLjQ1Mzg0NjE1Mzg0NjE1NH0seyJ4IjoyMDkuODI2NzMyNjczMjY3MzIsInkiOjEuNjk2MTUzODQ2MTUzODQ2M31dLCJ0ZW1wbGF0ZUlkIjozfSwic2lkZVBhbmVsTWFwcGluZ3MiOnt9LCJpbmRpY2F0b3JMZWRTdGF0dXMiOjJ9","hash":"c451aa3c108e719d72ea0a1ee3127092"},{"name":"游戏","payload":"eyJndWlkIjoiODM4Y2YxNjItMTc2OC00ZjdiLWIzOTItMzRhZDFiYWFkZGEzIiwibmFtZSI6Iua4uOaIjyIsImRwaSI6eyJ4Ijo4MDAsInkiOjgwMH0sInF1aWNrRWZmZWN0cyI6eyJzZWxlY3RlZEVmZmVjdElkIjozfSwibWFwcGluZ3MiOltdLCJkcGlTdGFnZXMiOnsic3RhZ2VzIjpbeyJ4Ijo0MDAsInkiOjQwMCwiaW5kZXBlbmRlbnQiOmZhbHNlLCJ2aXNpYmxlIjp0cnVlfSx7IngiOjgwMCwieSI6ODAwLCJpbmRlcGVuZGVudCI6ZmFsc2UsInZpc2libGUiOmZhbHNlfSx7IngiOjE2MDAsInkiOjE2MDAsImluZGVwZW5kZW50IjpmYWxzZSwidmlzaWJsZSI6dHJ1ZX0seyJ4IjozMjAwLCJ5IjozMjAwLCJpbmRlcGVuZGVudCI6ZmFsc2UsInZpc2libGUiOmZhbHNlfSx7IngiOjY0MDAsInkiOjY0MDAsImluZGVwZW5kZW50IjpmYWxzZSwidmlzaWJsZSI6ZmFsc2V9XSwiYWN0aXZlIjozLCJlbmFibGUiOmZhbHNlLCJjb3VudCI6Mn0sImluR2FtZVBvbGxpbmdSYXRlIjp7InN0YXRlIjoxLCJ3aXJlZCI6MTAwMCwid2lyZWxlc3MiOjgwMDB9LCJwb2xsaW5nUmF0ZSI6MTAwMCwicG9sbGluZ1JhdGVXaXJlbGVzcyI6ODAwMCwibG93UG93ZXJNb2RlIjozMCwicG93ZXJTYXZpbmdWYWx1ZSI6NSwic2VsZWN0ZWRTZW5zaXRpdml0eU1hdGNoZXIiOiIiLCJyb3RhdGlvbiI6eyJpc0VuYWJsZWQiOnRydWUsInZhbHVlIjotMn0sImR5bmFtaWNTZW5zaXRpdml0eSI6eyJzdGF0ZSI6MSwibW9kZSI6MywiY3VzdG9tU2Vuc29yQWNjZWxlcmF0aW9ucyI6WzEuMDAwMDA0MjU4Mjg0NDE2LDEuMDAwMDMwNTEzNzY5NjkwOCwxLjAwMDA2OTA3NDcyNjcyNCwxLjAwMDEzOTY3OTYzNjI4ODUsMS4wMDAyMzU2ODY0NTE5OTYsMS4wMDAzNTc2NDA0MTQ2Mjc1LDEuMDAwNDc0MjUxOTMyMzIzLDEuMDAwNjQ0Mjg0NzY2MTg2LDEuMDAwODQxNzkxNDIxMTU5OCwxLjAwMTA2NzMxNzEzODAyNTUsMS4wMDEyNjgyNzc4Mzc4ODUyLDEuMDAxNTQ1NjExODcyOTI0MiwxLjAwMTg1MjQ5MTY0NDA0MTksMS4wMDIxODk0NjIzOTIwMTkzLDEuMDAyNTU3MDY5MzU3NjM3LDEuMDAyODczNTc5NDA4NjM3NCwxLjAwMzI5NzcwNTU3Mjc3NjUsMS4wMDM3NTM5OTQ2Mjg3NDI4LDEuMDA4MTczMjY3MjczNzA5MiwxLjAxOTUxNjQ2MjA5NTkyOTQsMS4wNDE4ODc2MDA0ODM5OTk0LDEuMDcxMzUyMzA0MjczMDgxNSwxLjEwNTc1ODI2ODcwMjAwNCwxLjEzNTM5NDM5OTEwNjMyLDEuMTczMjcwODI0Njg4ODAzMywxLjIxMDA2MjA1NzU3OTg0NjksMS4yNDM2MTU3OTMwMTgyNzk0LDEuMjY2NjgxNDM0NDAzNjM4NiwxLjI4ODk4Mzg2NjQyOTIxOTIsMS4zMDIwMjIzNDc2NzA5MDg3LDEuMzA2NjEyNDE3OTc1NjQzNSwxLjMwOTc1MDQ4MTA4NjEzMDcsMS4zMTM1NzExNDE3ODI4OTEyLDEuMzE3MjgwNTM3ODM4MDUxNCwxLjMyMDg4MDc4ODMxNTc4OCwxLjMyNDM3NDAxMjI4MDI3ODMsMS4zMjcwOTI5NTYzNzM0NTk3LDEuMzMwMzk4ODcyNjU1ODMxNiwxLjMzMzYwMzY5NTgwNDY1MiwxLjMzNjcwOTU0NDg4NDA5NzUsMS4zMzkxMjQzODY4Mjg4MzEyLDEuMzQyMDU3NDIyNjI1MTI4LDEuMzQ0ODk3NDE3NzMxNzQ1MiwxLjM0NzY0NjQ5MTIxMjg1OTYsMS4zNDk3ODE3MTA0Mzg1MTYxLDEuMzUyMzcyNDY1MDM1NDUxLDEuMzU0ODc4MjMxMzg2NTc4NCwxLjM1NzMwMTEyODU1NjA3NDgsMS4zNTkxODEyMDQ0OTIwMjQ2LDEuMzYxNDYwMjc3MTc2MzExLDEuMzYzNjYyNDE0MDU4NjYxNSwxLjM2NTc4OTczNDIwMzI1MzIsMS4zNjc0MzkxNDYyNzg4NjY5LDEuMzY5NDM3MTM2MzM3MjE4LDEuMzcxMzY2MjQzMDM3NTA1MywxLjM3MzIyODU4NTQ0MzkwNTUsMS4zNzUwMjYyODI2MjA1OTU1LDEuMzc2NDE5MzE5ODA3NjgyOCwxLjM3ODEwNTk5NTYxMjYxOTgsMS4zNzk3MzM5NTk1Njc1NDE3LDEuMzgxMzA1MzMwNzM2NjI1MiwxLjM4MjUyMzEwNDg3NzIxNTMsMS4zODM5OTc5NDkwNzM1MTU1LDEuMzg1NDIyMTMzODYzNjcyMywxLjM4Njc5Nzc3ODMxMTg2MjgsMS4zODc4NjQ3Njg4MzUzMjYzLDEuMzg5MTU4MzgwNzA5NzAyNSwxLjM5MDQwOTM4NTYyMTgwNzgsMS4zOTE2MTk5MDI2MzU4MTgzLDEuMzkyNTYwNTg4OTcxNTI1NiwxLjM5MzcwMzU2NzgxMDY5MTcsMS4zOTQ4MTE5OTIxMzE0NTgxLDEuMzk1ODg3OTgwOTk4MDAyLDEuMzk2NzI2ODQyNTc1MzIzOSwxLjM5Nzc0OTc4NzY2NTk5MjgsMS4zOTg3NDYyMzA2ODIxMzM5LDEuMzk5NzE4MjkwNjg3OTI0NiwxLjQwMDQ3OTgwNjkzNjIzMTQsMS40MDE0MTMzMTc1NjUxMTYyLDEuNDAyMzI4Mzc4NTYzMzQ1NiwxLjQwMzIyNzEwODk5NTA5NiwxLjQwNDExMTYyNzkyNDU0NDUsMS40MDQ4MTA0MzQ3OTc1NzI3LDEuNDA1Njc0NzEzMDY0NjAzMiwxLjQwNjUzMDcxMzIwOTAyNjgsMS40MDczODA1NTQyOTUwMjAyLDEuNDA4MDU3NDE2NjUyODcyLDEuNDA4OTAxNTExNDc1NDE3LDEuNDA5NzQ1MzgwNjE5MjI3LDEuNDEwNTkxMTQzMTQ4NDc4OCwxLjQxMTI3MDU0MDQyMDUyNTIsMS40MTIxMjUwNTEwODUyOTc4LDEuNDEyOTg3Mzg4NTE1MjA3MywxLjQxMzg1OTY3MTc3NDQzMDcsMS40MTQ1NjYwODMzOTAwNDIsMS40MTU0NjE2MDkxODM3NTU1LDEuNDE2MzczMDE0MTg2NDc4LDEuNDE3MzAyNDE3NDYyMzg2LDEuNDE4MDYwMzIyODUwOTMzLDEuNDE5MDI3NDYzMDYwMzAwOCwxLjQyMDAxODUzNDkyMjU0OTQsMS40MjEwMzU2NTc1MDE4NTU1LDEuNDIyMDgwOTQ5ODYyMzk1OSwxLjQyMjkzODg5MDAwNDQ0MzcsMS40MjQwNDAyMjgwMTI5MzE2LDEuNDI1MTc1NjY5MTgyMzQ5LDEuNDI2MzQ3MzMyNTc2ODcyNSwxLjQyNzMxMjE2NzMwNTY5NDgsMS40Mjg1NTQzNzA3NDcxMzUsMS40Mjk4Mzg3Mjk3OTMzNzcsMS40MzExNjczNjM1MDg1OTY5LDEuNDMyMjYzNTcyMjUzNTY0MiwxLjQzMzY3NzI0MDQxNDY3MDMsMS40MzUxNDExMTY2MjQ0NDk5LDEuNDM2NjU3MzE5OTQ3MDc5NiwxLjQzNzkwOTM4MjEzNzU2MjEsMS40Mzk1MjUxMTQzMDUwNDc2LDEuNDQxMTk5MTA2OTY1MDc4LDEuNDQyOTMzNDc5MTgxODMwNywxLjQ0NDM2NTg3NDI0NzE5OTQsMS40NDYyMTQyNjk3MDc3NzcxLDEuNDQ4MTI4OTc4MTA0NzcyLDEuNDUwMTEyMTE4NTAyMzYwNCwxLjQ1MTc0OTMyNTg3MTk4NTgsMS40NTM4NjA5ODI3NTQ3NDczLDEuNDU2MDIxOTg5NTAzNjM0MiwxLjQ1ODIwODU3NzY1MDk2NjgsMS40NjA0MjA1NTU1MTgyMDcsMS40NjIyMDgyODk2MDIzNTQ1LDEuNDY0NDY1NDg1OTM1NTExLDEuNDY2NzQ3NTM1Mjg4NjY3NCwxLjQ2OTA1NDI0NTk4MzI4NSwxLjQ3MDkxNzI0MTg5Njg1MywxLjQ3MzI2Nzg1OTk3NjE4NCwxLjQ3NTY0MjYwMjY5NzA2ODQsMS40NzgwNDEyNzgzODA5NjgsMS40Nzk5NzczMjE4NTM0ODA2LDEuNDgyNDE4NTkzODQwODkwMywxLjQ4NDg4MzI2MjA5MTQwNzYsMS40ODczNzExMzQ5MjY0OTM4LDEuNDg5Mzc4MDExNjg3NDc0NCwxLjQ5MTkwNzE2OTc0NDg2NzgsMS40OTQ0NTg5OTU2ODY5MjIzLDEuNDk3MDMzMjk3ODM1MDk5OCwxLjQ5OTEwODc5MzYxNDA3MjMsMS41MDE3MjMwNjk5MDMzNTM3LDEuNTA0MzU5Mjg1Njk4ODUwNCwxLjUwNzAxNzI0OTMyMjAyMzcsMS41MDk2OTY3NjkwOTQzMzUsMS41MTE4NTU3NzY1MzE1ODU5LDEuNTE0NTczNjE0MzQyNDI5LDEuNTE3MzEyNDcxNjAyNTAzLDEuNTIwMDcyMTU2NjMzMjY4NywxLjUyMjI5NDc3MTg0NDgwMTksMS41MjUwOTE0NjM4MzI4OTYzLDEuNTI3OTA4NDQ2ODkxNzc1MiwxLjUzMDc0NTUyOTM0MjksMS41MzMwMjk1MzgwNTgyMzg4LDEuNTM1OTAyMzE2Mzg1NDg5MiwxLjUzODc5NDY1NzQwNTA3NzcsMS41NDE3MDYzNjk0Mzg0NjYsMS41NDQwNDk1NTczODcxMzQ3LDEuNTQ2OTk1NjU0MjE1NDQ1NSwxLjU0OTk2MDU4NTM1NzY0ODYsMS41NTI5NDQxNTkxMzUyMDUsMS41NTUzNDQzMTIwNDY3MjcsMS41NTgzNjA5NTk1MzgwMDI4LDEuNTYxMzk1NzEyOTY0NzI0NywxLjU2NDQ0ODM4MDY0ODM1NCwxLjU2NzUxODc3MDkxMDM1MjIsMS41Njk5ODc3MTQ1NjgzOTg3LDEuNTczMDg5NTIyNDQxNTQ0LDEuNTc2MjA4NTE2MTkzMTUwNywxLjU3OTM0NDUwNDE0NDY4MDMsMS41ODE4NjU0MDE1MjE4NzA1LDEuNTg1MDMxNDk2MDAzMzQ0LDEuNTg4MjE0MDQ3OTg0ODMyOCwxLjU5MTQxMjg2NTc4Nzc5ODIsMS41OTM5ODM1MDI2MTM2NTYsMS41OTcyMTExMTU4NjUzNjI0LDEuNjAwNDU0NDU4MjM4NjM3NywxLjYwMzcxMzMzODA1NDk0MzgsMS42MDYzMzE1MDAwNTg5OTI2LDEuNjA5NjE3ODY0MjQyODM2NSwxLjYxMjkxOTIyOTE2OTgwMzEsMS42MTYyMzU0MDMxNjEzNTQyLDEuNjE4ODk4ODc2MDczMTE3OCwxLjYyMjI0MTIyMzM1MTAwMzcsMS42MjU1OTc4NDI5OTM1NjY1LDEuNjI4OTY4NTQzMzIyMjY3MSwxLjYzMTY3NTExMjg3MTI2OTQsMS42MzUwNzA2NzU0MDUxMDIsMS42Mzg0Nzk3ODE5MjUxNjUzLDEuNjQxOTAyMjQwNzUyOTIwMiwxLjY0NTMzNzg2MDIwOTgyOTIsMS42NDgwOTU3MDI2MjAzNjg5LDEuNjUxNTU0NTI4MTc5ODM3MiwxLjY1NTAyNTk3NzY2ODU1MTIsMS42NTg1MDk4NTk0MDc5NzI4LDEuNjYxMzA1Nzg3MjEyMDQxNCwxLjY2NDgxMTU2Mzk3MjgxOTQsMS42NjgzMjkyMzYyODQzOTcsMS42NzE4NTg2MTI0NjgyMzYyLDEuNjc0NjkwNDExMzk1MzU3NiwxLjY3ODI0MDM3MTUxOTM1LDEuNjgxODAxNDk4ODE1Njk2LDEuNjg1MzczNjAxNjA1ODU3LDEuNjg4MjM5MDU3Mzg1NTU0OCwxLjY5MTgzMDQzMzAzNDY2NjMsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODUsMS42OTU0MzIyNDc0Nzc2ODVdLCJwb2ludHMiOlt7IngiOjAsInkiOjF9LHsieCI6MTcuODQ2NTM0NjUzNDY1MzQ0LCJ5IjoxLjAwMzg0NjE1Mzg0NjE1Mzh9LHsieCI6MjkuOTQwNTk0MDU5NDA1OTQsInkiOjEuMzAzODQ2MTUzODQ2MTUzOX0seyJ4IjoxMjQuNTQ0NTU0NDU1NDQ1NTQsInkiOjEuNDUzODQ2MTUzODQ2MTU0fSx7IngiOjIwOS44MjY3MzI2NzMyNjczMiwieSI6MS42OTYxNTM4NDYxNTM4NDYzfV0sInRlbXBsYXRlSWQiOjN9LCJzaWRlUGFuZWxNYXBwaW5ncyI6e30sImluZGljYXRvckxlZFN0YXR1cyI6Mn0=","hash":"7ba6a1d19414c711ca86d264c410f1c1"}],"macros":[]},"v3p_1600×0.225.synapse4":{"productId":192,"deviceName":"","category":"MOUSE","profiles":[{"name":"日常","payload":"eyJndWlkIjoiZjJlMTVmYWEtNTJiMS00ZjY3LTlkYjEtM2U5NjhiMDZmYWY0IiwibmFtZSI6IuaXpeW4uCIsImRwaSI6eyJ4Ijo4MDAsInkiOjgwMH0sInF1aWNrRWZmZWN0cyI6eyJzZWxlY3RlZEVmZmVjdElkIjozfSwibWFwcGluZ3MiOltdLCJkcGlTdGFnZXMiOnsic3RhZ2VzIjpbeyJ4Ijo0MDAsInkiOjQwMCwiaW5kZXBlbmRlbnQiOmZhbHNlLCJ2aXNpYmxlIjp0cnVlfSx7IngiOjgwMCwieSI6ODAwLCJpbmRlcGVuZGVudCI6ZmFsc2UsInZpc2libGUiOmZhbHNlfSx7IngiOjE2MDAsInkiOjE2MDAsImluZGVwZW5kZW50IjpmYWxzZSwidmlzaWJsZSI6dHJ1ZX0seyJ4IjozMjAwLCJ5IjozMjAwLCJpbmRlcGVuZGVudCI6ZmFsc2UsInZpc2libGUiOmZhbHNlfSx7IngiOjY0MDAsInkiOjY0MDAsImluZGVwZW5kZW50IjpmYWxzZSwidmlzaWJsZSI6ZmFsc2V9XSwiYWN0aXZlIjozLCJlbmFibGUiOmZhbHNlLCJjb3VudCI6Mn0sImluR2FtZVBvbGxpbmdSYXRlIjp7InN0YXRlIjoxLCJ3aXJlZCI6MTAwMCwid2lyZWxlc3MiOjQwMDB9LCJwb2xsaW5nUmF0ZSI6MTAwMCwicG9sbGluZ1JhdGVXaXJlbGVzcyI6NDAwMCwibG93UG93ZXJNb2RlIjozMCwicG93ZXJTYXZpbmdWYWx1ZSI6NSwic2VsZWN0ZWRTZW5zaXRpdml0eU1hdGNoZXIiOiIiLCJyb3RhdGlvbiI6eyJpc0VuYWJsZWQiOmZhbHNlLCJ2YWx1ZSI6LTJ9LCJkeW5hbWljU2Vuc2l0aXZpdHkiOnsic3RhdGUiOjEsIm1vZGUiOjMsImN1c3RvbVNlbnNvckFjY2VsZXJhdGlvbnMiOlswLjk5OTgyOTQ3OTEwMDg4MDYsMC45OTk1MDc1NzQxOTc0NDgzLDAuOTk5MjgyNDA1MjQ0OTk4NSwwLjk5OTAwMzA2OTE0Mzk0OTksMC45OTg3NDY3MDI5OTA2MzkxLDAuOTk4NTY4OTA5NTU1Mzk4MSwwLjk5ODM1MDM2OTQxNjc4NTMsMC45OTgxOTk4MTM2OTA5NjExLDAuOTk4MDE2MDgxNDI5NDI4MywwLjk5Nzg5MDQ5OTgwOTgwNzIsMC45OTc3Mzg1NTcyODc3MzYsMC45OTc2MDM0MjUyNDg4NzU2LDAuOTk3NTEyNTE1MjUwODc2NywwLjk5NzQwNDQzMDE2Mzc5MjMsMC45OTczMzI2NzM1NzgwMTg2LDAuOTk3MjQ4NjE3MzA1MDkyMSwwLjk5NzE5Mzc1MDUyODMyOTksMC45OTcxMzA3MDQ5MzE5NDMsMC45OTcwNzgzMTAzNTQyNCwwLjk5NzA0NTQxMTMwMzUxMzMsMC45OTcwMDkyODQ2MTQ2NjQzLDAuOTk2OTg3NDU0Njc4OTcxMiwwLjk5Njk2NDU3Nzc0MTM1NzksMC45OTY5NTE1NTMzMTc0ODUsMC45OTY5Mzg5MDc5OTM0ODkzLDAuOTk2OTMyNDI1NDc4MjIyNiwwLjk5NjkyNjk5MzYzMDIyNjMsMC45OTY5MjQzMjg2ODYzMTk1LDAuOTk2OTIzNTUyOTEwNzM3MywwLjk5NjkyMzM1ODY1NTE0NDMsMC45OTY5ODU0MzE0MjA0MDA0LDAuOTk3MjkwNjg2NjY3MjQzMSwwLjk5NzY4MjkxODMxMjg3OSwwLjk5ODQxNzczMTg5MzA5MjYsMC45OTkzODc5MjM1NTg3MDcsMS4wMDAyNjU2MjI1MDU0ODIyLDEuMDAxNjMwMDc5MTM2NjI5LDEuMDAyNzk1MDU0NTI2NTkyLDEuMDA0NTMxMzE2NzA3Mzc0LDEuMDA1OTY2NzIzOTc4NjAxOSwxLjAwODA1MjMzMjI5MzEyMTQsMS4wMTAzMjc0ODMxNTAzOTQzLDEuMDEyMTUzODIxOTE2MDUxMywxLjAxNDc0MzAyNTUzOTIyMzYsMS4wMTY3OTY0ODE1OTgzNDM3LDEuMDE5Njc3Mjc4NTcxNTE4LDEuMDIxOTQxMDA3MzYyMTc4LDEuMDI1MDkwOTM4MjY5NDU3LDEuMDI4Mzg0NTc2MTc2ODQyMiwxLjAzMDk0NDcwMDY1NTIyMDgsMS4wMzQ0NzIxNzkxMjg4NzIyLDEuMDM3MTk5MjYxNzUwOTg5LDEuMDQwOTM4MTIxMzc1MDA5NSwxLjA0MzgxNTMxNzU3ODk0MTUsMS4wNDc3NDMwOTg5Mzc0MzQsMS4wNTE3Njg3NTE3NTMzODQ1LDEuMDU0ODQ3ODA3ODM4MzI1LDEuMDU5MDI3MDg5MDIwOTA5LDEuMDYyMjEyOTQ0MDk5ODYyOSwxLjA2NjUyMzM5NDIzMzE4MjksMS4wNjk3OTkyMDM3NDQyMjcyLDEuMDc0MjE4MzYzNDEyMzg2LDEuMDc3NTY3MjgyNzkzNTk4LDEuMDgyMDcyNjkyNTgwNjk4MywxLjA4NjYxNzMwNDMzMDY2ODIsMS4wOTAwNDcwNzc3NjAyOTkzLDEuMDk0NjQyNjQ2MjYxMzcyMywxLjA5ODEwMjIxNDk3MzM2OSwxLjEwMjcyNjI4MDgwOTY0NzksMS4xMDYxOTg4MDAyNDIwODc1LDEuMTEwODI4OTAzOTk3Njc0NiwxLjExNTQ1MjM3NDE3MzQ4NDMsMS4xMTg5MTEyMTE4NDc2MzI1LDEuMTIzNTA1NDI2NTc0OTEyLDEuMTI2OTMzOTAwMzgxNzAxNCwxLjEzMTQ3NjQwMDI0NDU1MzYsMS4xMzQ4NTc2NjU2MjIwNjEsMS4xMzkzMjU5OTEyMDQ1ODg4LDEuMTQzNzQxODQ3NjY0NjkxNCwxLjE0NzAxNDg5NTQ3NzE5NzMsMS4xNTEzMzc3NzA0Mjg2Nzc4LDEuMTU0NjExMzU5NjIwNjIxMSwxLjE1OTAzNTU1MDI2MDMzMSwxLjE2MjM5Nzk0NzcyMzIyMzEsMS4xNjY5Mzk3MTEzMzc2MjM0LDEuMTcxNTQ3OTA2OTcxMzg1NCwxLjE3NTA0NzMyMDQ3NDIxMTEsMS4xNzk3NzA0NTUyMDEwNDgyLDEuMTgzMzU1NDQ0NDgzNzQ5LDEuMTg4MTkxODQyMTk3MTc4OSwxLjE5MTg2MTE1MDE3OTg5MzcsMS4xOTY4MDkxMzQ3NzM0MzM1LDEuMjAxODIwMTMwNzYwODYwNywxLjIwNTYxOTM5OTc0MzQ2NzcsMS4yMTA3MzkzNDg3MjkzODk2LDEuMjE0NjE5NzAzOTIwOTM2OCwxLjIxOTg0NjkyOTc5ODg3MSwxLjIyMzgwNzExNDExOTQ5NjQsMS4yMjkxMzk5NDA3ODI5NjA2LDEuMjM0NTMyMzU4MjE0ODM3NSwxLjIzODYxNTQ0ODQ5NTMxNDIsMS4yNDQxMTA4MzI4MzExMDU3LDEuMjQ4MjcwNTE5NzQ5NTg3NCwxLjI1Mzg2NzE5NDg4MjgxMDgsMS4yNTgxMDIyMjEzNTk0MzU1LDEuMjYzNzk4NTExMTgzNjA4NSwxLjI2ODEwNzYyMDEzODUxNDQsMS4yNzM5MDE4NDg1NDcxNTQ1LDEuMjc5NzUxMjg5MzIzNiwxLjI4NDE3NDI3Mzc4NzEwNDUsMS4yOTAxMTkwMTkyNjY0MDE4LDEuMjk0NjEyODUzNzE3MTE0LDEuMzAwNjUxMjI3NzkyNzgwNCwxLjMwNTIxNDY1NTE1MDgzODgsMS4zMTEzNDQ5ODE3MTYzOTIsMS4zMTc1MjcxMDAwMjQyNzYsMS4zMjIxOTczNDc4NTA4OTIsMS4zMjg0Njg3ODQ3NjcwNDczLDEuMzMzMjA1MzkzMDA5OTM2LDEuMzM5NTY0NDcyNDI3ODgwMywxLjM0NDM2NjE4NDAwNzE3OTQsMS4zNTA4MTEyMjk4MjA0MzAyLDEuMzU3MzA0NjQ2NzUwNTM3NiwxLjM2MjIwNjEyMzc1ODM1MzEsMS4zNjg3ODI4NzMyMDIxNTE0LDEuMzczNzQ2MjIxMDU1MzA0NCwxLjM4MDQwNDYyNjkwNjMxMTUsMS4zODU0Mjg1ODg1MjQ5Mzk4LDEuMzkyMTY2OTc0Njc2NjczLDEuMzk4OTUwMzExMzE5Nzg3OSwxLjQwNDA2Njk4MzMyNjg5MTcsMS40MTA5Mjc2NjYzODkxMTc1LDEuNDE2MTAxNzE5NjcwNjIzNCwxLjQyMzAzODA3MzA0NTQ3NzUsMS40MjgyNjgyNTA1MjE1MjM2LDEuNDM1Mjc4NTk4MTAyNTIzNiwxLjQ0MjMzMDQ3NTU0OTQzMDgsMS40NDc2NDYzMDgzNzM5MTEsMS40NTQ3Njk1NDYxNDUzNDksMS40NjAxMzgyNzA2NzMyOTY0LDEuNDY3MzMxMTkyNjYyNzgyMSwxLjQ3Mjc1MTU1MTgxNDMzNDQsMS40ODAwMTI0ODE5MTUzODU1LDEuNDg1NDgzMjE4NjEwNjgxLDEuNDkyODEwNDgwNzE2ODE1MiwxLjUwMDE3NDg5NDI4ODI0OTYsMS41MDU3MjIyNTU4ODA3MjY2LDEuNTEzMTUwMzY3NTc1NjI4NiwxLjUxODc0NDg3NDIyMDc3NTYsMS41MjYyMzUwMDc5MzI2NjI4LDEuNTMxODc1NDAyNTUwNjE3NCwxLjUzOTQyNTg4MjE3MzAwNzEsMS41NDcwMTAwOTI2MzUyMjI4LDEuNTUyNzIwMDU3MTEwMzE4MSwxLjU2MDM2MTk3OTYwMTQyMSwxLjU2NjExNDU5OTU1ODI1MDgsMS41NzM4MTI1NTc5NzE3NTgzLDEuNTc5NjA2NTc2MzMwNDYxMiwxLjU4NzM1ODg5NDU1OTg5MSwxLjU5NTE0MTUyMzAwMzY3MjMsMS42MDEwMDIzMDg3MzQ1MDgyLDEuNjA4ODY4NzU1NTA2MzQxLDEuNjE0ODA4MzczMTY4ODE2OCwxLjYyMjc4MDc5MDAwMzk5MTIsMS42Mjg3OTk3MTc5NDAwMDc4LDEuNjM2ODc3NjU4Nzc0NjE1NCwxLjY0NTAxNTY5ODc2Mzg3OTMsMS42NTExNTg1ODEyMDYzNzQsMS42NTk0MDE0NDQyMzc1MDE2LDEuNjY1NjIyNzc2Njg3NDI4OCwxLjY3Mzk3MDAxNjY5NjUxMTUsMS42ODAyNjk0NjQ2MDU5Mzk1LDEuNjg4NzIwNjM1NTI5MDY5NiwxLjY5NzIzMDk5NTI3MjM0OTcsMS43MDM2NTI1MjAxMjMzMzcsMS43MTIyNjYxMDk4MjMwOTQ3LDEuNzE4NzY0ODg5ODY3NDc0MywxLjcyNzQ4MTI2MzQ1OTgwMTQsMS43MzQwNTY5NjQxNDk2NDI4LDEuNzQyODc1Njc1NTcwNjMxMiwxLjc0OTUyNzk2MjM1ODAwMjcsMS43NTg0NDg1NjU1NDM3NDQsMS43Njc0MjcxOTIzMjE0Njc1LDEuNzc0MTk5MTUyNzY3MzAyLDEuNzgzMjc4OTcwMzUyMjA4NSwxLjc5MDEyNjY1NjYyOTQ2NSwxLjc5OTMwNzIxODk1NzY0NjcsMS44MDYyMzAyOTY1MTgzOTQsMS44MTU1MTExNTc1MjU5NDMzLDEuODI0ODQ5MTMxNzkwOTY3OSwxLjgzMTg5MDAwNTQ0NTI1ODMsMS44NDEzMjc1Nzc0MzIwODAzLDEuODQ4NDQyOTgyMTAzNzUzNCwxLjg1Nzk3OTcwNTc0ODQ2NDYsMS44NjUxNjkzMDY4ODk1ODksMS44NzQ4MDQ3MzYxMjgyODExLDEuODg0NDk2MzY4Mjg5OTQzLDEuODkxODAxODg3OTU5NjkxNiwxLjkwMTU5MTUyNDc1Nzc2NDQsMS45MDg5NzAzODA2MzA4NTU4LDEuOTE4ODU3NTc2MDAxNDMyLDEuOTI2MzA5NDMzNTI5OTM1MywxLjkzNjI5Mzc0MTQwOTEwNjQsMS45NDYzMzMzNDE4NzY3NDA2LDEuOTUzODk5MjQwMzY4OTQ4OCwxLjk2NDAzNTI1MjM4NzYwODEsMS45NzE2NzMyOTIyNjkxMTk2LDEuOTgxOTA1MjY5Nzc0ODk2MiwxLjk4OTYxNTExNjQ5Nzc4MDQsMS45OTk5NDI2MTM0MjY3NjYsMi4wMTAzMjQ0OTI2MDk3MDg0LDIuMDE4MTQ2NTAyNzMxMzc3NiwyLjAyODYyMzIwMDM3OTk1OSwyLjAzNjUxNjE1NzA3Njg5MjYsMi4wNDcwODcyMjcxMjcyMDU0LDIuMDU1MDUwNzk1ODUxNDcxNCwyLjA2NTcxNTc5MjIzOTYwNjgsMi4wNzY0MzQyNjA1NDcxOTMsMi4wODQ1MDgxMTUxMDUzMjU3LDIuMDk1MzE5ODA4NzkzMTY1LDIuMTAzNDYzNDE1MTEyNTIxOCwyLjExNDM2Nzg4ODExNjcwNiwyLjEyMjU4MDkxMTY0OTM1NiwyLjEzMzU3NzcxNzkwNTk3NzYsMi4xNDE4NTk4MjQxMDM5ODk3LDIuMTUyOTQ4NTE3NTQ5MTQwMywyLjE2NDA4OTUxNzY4NTU3MjMsMi4xNzI0Nzk1MDY0MzQzNTUsMi4xODM3MTE2OTI4MDE3NDY0LDIuMTkyMTY5OTAzOTQ5NzgyNCwyLjIwMzQ5MjgzMDQ4NDIyNDcsMi4yMTIwMTg5Mjk0ODM1ODM1LDIuMjIzNDMyMTUwMTIxMTY5LDIuMjM0ODk2NzY3MTE1NTMsMi4yNDM1Mjg4NzExMDA3Mzk1LDIuMjU1MDgzMDgxMjQwNjczNywyLjI2Mzc4MjIxMjgxMTA5NzYsMi4yNzU0MjU1NzAwMzI2OTcsMi4yODQxOTEzOTQ2NDA0MDMsMi4yOTU5MjM0NTI4Nzk3NTksMi4zMDc3MDU5OTcxNDEzODYsMi4zMTY1NzU5NDkxNzAwMjMzLDIuMzI4NDQ2NDkzNDkxODM2LDIuMzM3MzgyMjc4MjkxNjQ4NywyLjM0OTM0MDM3NjYwOTc0MDUsMi4zNTgzNDE2NTk2MzI3OTY2LDIuMzcwMzg2ODY1ODgzMjU5LDIuMzgyNDgxNjQ3ODIxNDg1LDIuMzkxNTg1MTgwNzAwNTUzMywyLjQwMzc2NjM2OTYxMzU4MDNdLCJwb2ludHMiOlt7IngiOjAsInkiOjF9LHsieCI6MjkuNzc0MjU2NzkxMjE4NjcyLCJ5IjowLjk5NjkyMzM1ODYyMzc5ODF9LHsieCI6ODAuMTc0MjUyMzQ5NTUxMzcsInkiOjEuMTQ5MjMwODM5NjU1OTQ5Nn0seyJ4IjoxNjAuMDE1ODM2NTA3OTY3MiwieSI6MS41OTY5MjMzNTg2MjM3OTh9LHsieCI6MjgwLCJ5IjoyLjc1MDc2OTUxMjQ2OTk1MjN9XSwidGVtcGxhdGVJZCI6M30sInNpZGVQYW5lbE1hcHBpbmdzIjp7fSwiaW5kaWNhdG9yTGVkU3RhdHVzIjoyfQ==","hash":"564f6faf5354aba905c2acba7a169fd2"},{"name":"游戏","payload":"eyJndWlkIjoiMmY1MjQ1OTAtMWZlYi00NTdmLWIwYzktMThkZDZhN2VkMTQxIiwibmFtZSI6Iua4uOaIjyIsImRwaSI6eyJ4Ijo4MDAsInkiOjgwMH0sInF1aWNrRWZmZWN0cyI6eyJzZWxlY3RlZEVmZmVjdElkIjozfSwibWFwcGluZ3MiOltdLCJkcGlTdGFnZXMiOnsic3RhZ2VzIjpbeyJ4Ijo0MDAsInkiOjQwMCwiaW5kZXBlbmRlbnQiOmZhbHNlLCJ2aXNpYmxlIjp0cnVlfSx7IngiOjgwMCwieSI6ODAwLCJpbmRlcGVuZGVudCI6ZmFsc2UsInZpc2libGUiOmZhbHNlfSx7IngiOjE2MDAsInkiOjE2MDAsImluZGVwZW5kZW50IjpmYWxzZSwidmlzaWJsZSI6dHJ1ZX0seyJ4IjozMjAwLCJ5IjozMjAwLCJpbmRlcGVuZGVudCI6ZmFsc2UsInZpc2libGUiOmZhbHNlfSx7IngiOjY0MDAsInkiOjY0MDAsImluZGVwZW5kZW50IjpmYWxzZSwidmlzaWJsZSI6ZmFsc2V9XSwiYWN0aXZlIjozLCJlbmFibGUiOmZhbHNlLCJjb3VudCI6Mn0sImluR2FtZVBvbGxpbmdSYXRlIjp7InN0YXRlIjoxLCJ3aXJlZCI6MTAwMCwid2lyZWxlc3MiOjgwMDB9LCJwb2xsaW5nUmF0ZSI6MTAwMCwicG9sbGluZ1JhdGVXaXJlbGVzcyI6ODAwMCwibG93UG93ZXJNb2RlIjozMCwicG93ZXJTYXZpbmdWYWx1ZSI6NSwic2VsZWN0ZWRTZW5zaXRpdml0eU1hdGNoZXIiOiIiLCJyb3RhdGlvbiI6eyJpc0VuYWJsZWQiOmZhbHNlLCJ2YWx1ZSI6LTJ9LCJkeW5hbWljU2Vuc2l0aXZpdHkiOnsic3RhdGUiOjEsIm1vZGUiOjMsImN1c3RvbVNlbnNvckFjY2VsZXJhdGlvbnMiOlswLjk5OTgyOTQ3OTEwMDg4MDYsMC45OTk1MDc1NzQxOTc0NDgzLDAuOTk5MjgyNDA1MjQ0OTk4NSwwLjk5OTAwMzA2OTE0Mzk0OTksMC45OTg3NDY3MDI5OTA2MzkxLDAuOTk4NTY4OTA5NTU1Mzk4MSwwLjk5ODM1MDM2OTQxNjc4NTMsMC45OTgxOTk4MTM2OTA5NjExLDAuOTk4MDE2MDgxNDI5NDI4MywwLjk5Nzg5MDQ5OTgwOTgwNzIsMC45OTc3Mzg1NTcyODc3MzYsMC45OTc2MDM0MjUyNDg4NzU2LDAuOTk3NTEyNTE1MjUwODc2NywwLjk5NzQwNDQzMDE2Mzc5MjMsMC45OTczMzI2NzM1NzgwMTg2LDAuOTk3MjQ4NjE3MzA1MDkyMSwwLjk5NzE5Mzc1MDUyODMyOTksMC45OTcxMzA3MDQ5MzE5NDMsMC45OTcwNzgzMTAzNTQyNCwwLjk5NzA0NTQxMTMwMzUxMzMsMC45OTcwMDkyODQ2MTQ2NjQzLDAuOTk2OTg3NDU0Njc4OTcxMiwwLjk5Njk2NDU3Nzc0MTM1NzksMC45OTY5NTE1NTMzMTc0ODUsMC45OTY5Mzg5MDc5OTM0ODkzLDAuOTk2OTMyNDI1NDc4MjIyNiwwLjk5NjkyNjk5MzYzMDIyNjMsMC45OTY5MjQzMjg2ODYzMTk1LDAuOTk2OTIzNTUyOTEwNzM3MywwLjk5NjkyMzM1ODY1NTE0NDMsMC45OTY5ODU0MzE0MjA0MDA0LDAuOTk3MjkwNjg2NjY3MjQzMSwwLjk5NzY4MjkxODMxMjg3OSwwLjk5ODQxNzczMTg5MzA5MjYsMC45OTkzODc5MjM1NTg3MDcsMS4wMDAyNjU2MjI1MDU0ODIyLDEuMDAxNjMwMDc5MTM2NjI5LDEuMDAyNzk1MDU0NTI2NTkyLDEuMDA0NTMxMzE2NzA3Mzc0LDEuMDA1OTY2NzIzOTc4NjAxOSwxLjAwODA1MjMzMjI5MzEyMTQsMS4wMTAzMjc0ODMxNTAzOTQzLDEuMDEyMTUzODIxOTE2MDUxMywxLjAxNDc0MzAyNTUzOTIyMzYsMS4wMTY3OTY0ODE1OTgzNDM3LDEuMDE5Njc3Mjc4NTcxNTE4LDEuMDIxOTQxMDA3MzYyMTc4LDEuMDI1MDkwOTM4MjY5NDU3LDEuMDI4Mzg0NTc2MTc2ODQyMiwxLjAzMDk0NDcwMDY1NTIyMDgsMS4wMzQ0NzIxNzkxMjg4NzIyLDEuMDM3MTk5MjYxNzUwOTg5LDEuMDQwOTM4MTIxMzc1MDA5NSwxLjA0MzgxNTMxNzU3ODk0MTUsMS4wNDc3NDMwOTg5Mzc0MzQsMS4wNTE3Njg3NTE3NTMzODQ1LDEuMDU0ODQ3ODA3ODM4MzI1LDEuMDU5MDI3MDg5MDIwOTA5LDEuMDYyMjEyOTQ0MDk5ODYyOSwxLjA2NjUyMzM5NDIzMzE4MjksMS4wNjk3OTkyMDM3NDQyMjcyLDEuMDc0MjE4MzYzNDEyMzg2LDEuMDc3NTY3MjgyNzkzNTk4LDEuMDgyMDcyNjkyNTgwNjk4MywxLjA4NjYxNzMwNDMzMDY2ODIsMS4wOTAwNDcwNzc3NjAyOTkzLDEuMDk0NjQyNjQ2MjYxMzcyMywxLjA5ODEwMjIxNDk3MzM2OSwxLjEwMjcyNjI4MDgwOTY0NzksMS4xMDYxOTg4MDAyNDIwODc1LDEuMTEwODI4OTAzOTk3Njc0NiwxLjExNTQ1MjM3NDE3MzQ4NDMsMS4xMTg5MTEyMTE4NDc2MzI1LDEuMTIzNTA1NDI2NTc0OTEyLDEuMTI2OTMzOTAwMzgxNzAxNCwxLjEzMTQ3NjQwMDI0NDU1MzYsMS4xMzQ4NTc2NjU2MjIwNjEsMS4xMzkzMjU5OTEyMDQ1ODg4LDEuMTQzNzQxODQ3NjY0NjkxNCwxLjE0NzAxNDg5NTQ3NzE5NzMsMS4xNTEzMzc3NzA0Mjg2Nzc4LDEuMTU0NjExMzU5NjIwNjIxMSwxLjE1OTAzNTU1MDI2MDMzMSwxLjE2MjM5Nzk0NzcyMzIyMzEsMS4xNjY5Mzk3MTEzMzc2MjM0LDEuMTcxNTQ3OTA2OTcxMzg1NCwxLjE3NTA0NzMyMDQ3NDIxMTEsMS4xNzk3NzA0NTUyMDEwNDgyLDEuMTgzMzU1NDQ0NDgzNzQ5LDEuMTg4MTkxODQyMTk3MTc4OSwxLjE5MTg2MTE1MDE3OTg5MzcsMS4xOTY4MDkxMzQ3NzM0MzM1LDEuMjAxODIwMTMwNzYwODYwNywxLjIwNTYxOTM5OTc0MzQ2NzcsMS4yMTA3MzkzNDg3MjkzODk2LDEuMjE0NjE5NzAzOTIwOTM2OCwxLjIxOTg0NjkyOTc5ODg3MSwxLjIyMzgwNzExNDExOTQ5NjQsMS4yMjkxMzk5NDA3ODI5NjA2LDEuMjM0NTMyMzU4MjE0ODM3NSwxLjIzODYxNTQ0ODQ5NTMxNDIsMS4yNDQxMTA4MzI4MzExMDU3LDEuMjQ4MjcwNTE5NzQ5NTg3NCwxLjI1Mzg2NzE5NDg4MjgxMDgsMS4yNTgxMDIyMjEzNTk0MzU1LDEuMjYzNzk4NTExMTgzNjA4NSwxLjI2ODEwNzYyMDEzODUxNDQsMS4yNzM5MDE4NDg1NDcxNTQ1LDEuMjc5NzUxMjg5MzIzNiwxLjI4NDE3NDI3Mzc4NzEwNDUsMS4yOTAxMTkwMTkyNjY0MDE4LDEuMjk0NjEyODUzNzE3MTE0LDEuMzAwNjUxMjI3NzkyNzgwNCwxLjMwNTIxNDY1NTE1MDgzODgsMS4zMTEzNDQ5ODE3MTYzOTIsMS4zMTc1MjcxMDAwMjQyNzYsMS4zMjIxOTczNDc4NTA4OTIsMS4zMjg0Njg3ODQ3NjcwNDczLDEuMzMzMjA1MzkzMDA5OTM2LDEuMzM5NTY0NDcyNDI3ODgwMywxLjM0NDM2NjE4NDAwNzE3OTQsMS4zNTA4MTEyMjk4MjA0MzAyLDEuMzU3MzA0NjQ2NzUwNTM3NiwxLjM2MjIwNjEyMzc1ODM1MzEsMS4zNjg3ODI4NzMyMDIxNTE0LDEuMzczNzQ2MjIxMDU1MzA0NCwxLjM4MDQwNDYyNjkwNjMxMTUsMS4zODU0Mjg1ODg1MjQ5Mzk4LDEuMzkyMTY2OTc0Njc2NjczLDEuMzk4OTUwMzExMzE5Nzg3OSwxLjQwNDA2Njk4MzMyNjg5MTcsMS40MTA5Mjc2NjYzODkxMTc1LDEuNDE2MTAxNzE5NjcwNjIzNCwxLjQyMzAzODA3MzA0NTQ3NzUsMS40MjgyNjgyNTA1MjE1MjM2LDEuNDM1Mjc4NTk4MTAyNTIzNiwxLjQ0MjMzMDQ3NTU0OTQzMDgsMS40NDc2NDYzMDgzNzM5MTEsMS40NTQ3Njk1NDYxNDUzNDksMS40NjAxMzgyNzA2NzMyOTY0LDEuNDY3MzMxMTkyNjYyNzgyMSwxLjQ3Mjc1MTU1MTgxNDMzNDQsMS40ODAwMTI0ODE5MTUzODU1LDEuNDg1NDgzMjE4NjEwNjgxLDEuNDkyODEwNDgwNzE2ODE1MiwxLjUwMDE3NDg5NDI4ODI0OTYsMS41MDU3MjIyNTU4ODA3MjY2LDEuNTEzMTUwMzY3NTc1NjI4NiwxLjUxODc0NDg3NDIyMDc3NTYsMS41MjYyMzUwMDc5MzI2NjI4LDEuNTMxODc1NDAyNTUwNjE3NCwxLjUzOTQyNTg4MjE3MzAwNzEsMS41NDcwMTAwOTI2MzUyMjI4LDEuNTUyNzIwMDU3MTEwMzE4MSwxLjU2MDM2MTk3OTYwMTQyMSwxLjU2NjExNDU5OTU1ODI1MDgsMS41NzM4MTI1NTc5NzE3NTgzLDEuNTc5NjA2NTc2MzMwNDYxMiwxLjU4NzM1ODg5NDU1OTg5MSwxLjU5NTE0MTUyMzAwMzY3MjMsMS42MDEwMDIzMDg3MzQ1MDgyLDEuNjA4ODY4NzU1NTA2MzQxLDEuNjE0ODA4MzczMTY4ODE2OCwxLjYyMjc4MDc5MDAwMzk5MTIsMS42Mjg3OTk3MTc5NDAwMDc4LDEuNjM2ODc3NjU4Nzc0NjE1NCwxLjY0NTAxNTY5ODc2Mzg3OTMsMS42NTExNTg1ODEyMDYzNzQsMS42NTk0MDE0NDQyMzc1MDE2LDEuNjY1NjIyNzc2Njg3NDI4OCwxLjY3Mzk3MDAxNjY5NjUxMTUsMS42ODAyNjk0NjQ2MDU5Mzk1LDEuNjg4NzIwNjM1NTI5MDY5NiwxLjY5NzIzMDk5NTI3MjM0OTcsMS43MDM2NTI1MjAxMjMzMzcsMS43MTIyNjYxMDk4MjMwOTQ3LDEuNzE4NzY0ODg5ODY3NDc0MywxLjcyNzQ4MTI2MzQ1OTgwMTQsMS43MzQwNTY5NjQxNDk2NDI4LDEuNzQyODc1Njc1NTcwNjMxMiwxLjc0OTUyNzk2MjM1ODAwMjcsMS43NTg0NDg1NjU1NDM3NDQsMS43Njc0MjcxOTIzMjE0Njc1LDEuNzc0MTk5MTUyNzY3MzAyLDEuNzgzMjc4OTcwMzUyMjA4NSwxLjc5MDEyNjY1NjYyOTQ2NSwxLjc5OTMwNzIxODk1NzY0NjcsMS44MDYyMzAyOTY1MTgzOTQsMS44MTU1MTExNTc1MjU5NDMzLDEuODI0ODQ5MTMxNzkwOTY3OSwxLjgzMTg5MDAwNTQ0NTI1ODMsMS44NDEzMjc1Nzc0MzIwODAzLDEuODQ4NDQyOTgyMTAzNzUzNCwxLjg1Nzk3OTcwNTc0ODQ2NDYsMS44NjUxNjkzMDY4ODk1ODksMS44NzQ4MDQ3MzYxMjgyODExLDEuODg0NDk2MzY4Mjg5OTQzLDEuODkxODAxODg3OTU5NjkxNiwxLjkwMTU5MTUyNDc1Nzc2NDQsMS45MDg5NzAzODA2MzA4NTU4LDEuOTE4ODU3NTc2MDAxNDMyLDEuOTI2MzA5NDMzNTI5OTM1MywxLjkzNjI5Mzc0MTQwOTEwNjQsMS45NDYzMzMzNDE4NzY3NDA2LDEuOTUzODk5MjQwMzY4OTQ4OCwxLjk2NDAzNTI1MjM4NzYwODEsMS45NzE2NzMyOTIyNjkxMTk2LDEuOTgxOTA1MjY5Nzc0ODk2MiwxLjk4OTYxNTExNjQ5Nzc4MDQsMS45OTk5NDI2MTM0MjY3NjYsMi4wMTAzMjQ0OTI2MDk3MDg0LDIuMDE4MTQ2NTAyNzMxMzc3NiwyLjAyODYyMzIwMDM3OTk1OSwyLjAzNjUxNjE1NzA3Njg5MjYsMi4wNDcwODcyMjcxMjcyMDU0LDIuMDU1MDUwNzk1ODUxNDcxNCwyLjA2NTcxNTc5MjIzOTYwNjgsMi4wNzY0MzQyNjA1NDcxOTMsMi4wODQ1MDgxMTUxMDUzMjU3LDIuMDk1MzE5ODA4NzkzMTY1LDIuMTAzNDYzNDE1MTEyNTIxOCwyLjExNDM2Nzg4ODExNjcwNiwyLjEyMjU4MDkxMTY0OTM1NiwyLjEzMzU3NzcxNzkwNTk3NzYsMi4xNDE4NTk4MjQxMDM5ODk3LDIuMTUyOTQ4NTE3NTQ5MTQwMywyLjE2NDA4OTUxNzY4NTU3MjMsMi4xNzI0Nzk1MDY0MzQzNTUsMi4xODM3MTE2OTI4MDE3NDY0LDIuMTkyMTY5OTAzOTQ5NzgyNCwyLjIwMzQ5MjgzMDQ4NDIyNDcsMi4yMTIwMTg5Mjk0ODM1ODM1LDIuMjIzNDMyMTUwMTIxMTY5LDIuMjM0ODk2NzY3MTE1NTMsMi4yNDM1Mjg4NzExMDA3Mzk1LDIuMjU1MDgzMDgxMjQwNjczNywyLjI2Mzc4MjIxMjgxMTA5NzYsMi4yNzU0MjU1NzAwMzI2OTcsMi4yODQxOTEzOTQ2NDA0MDMsMi4yOTU5MjM0NTI4Nzk3NTksMi4zMDc3MDU5OTcxNDEzODYsMi4zMTY1NzU5NDkxNzAwMjMzLDIuMzI4NDQ2NDkzNDkxODM2LDIuMzM3MzgyMjc4MjkxNjQ4NywyLjM0OTM0MDM3NjYwOTc0MDUsMi4zNTgzNDE2NTk2MzI3OTY2LDIuMzcwMzg2ODY1ODgzMjU5LDIuMzgyNDgxNjQ3ODIxNDg1LDIuMzkxNTg1MTgwNzAwNTUzMywyLjQwMzc2NjM2OTYxMzU4MDNdLCJwb2ludHMiOlt7IngiOjAsInkiOjF9LHsieCI6MjkuNzc0MjU2NzkxMjE4NjcyLCJ5IjowLjk5NjkyMzM1ODYyMzc5ODF9LHsieCI6ODAuMTc0MjUyMzQ5NTUxMzcsInkiOjEuMTQ5MjMwODM5NjU1OTQ5Nn0seyJ4IjoxNjAuMDE1ODM2NTA3OTY3MiwieSI6MS41OTY5MjMzNTg2MjM3OTh9LHsieCI6MjgwLCJ5IjoyLjc1MDc2OTUxMjQ2OTk1MjN9XSwidGVtcGxhdGVJZCI6M30sInNpZGVQYW5lbE1hcHBpbmdzIjp7fSwiaW5kaWNhdG9yTGVkU3RhdHVzIjoyfQ==","hash":"e322b508dd68c5d0de5c565c8bdec376"}],"macros":[]},"Huntsman V3 HE Magnetic 8KHz.synapse4":{"productId":746,"deviceName":"Razer Huntsman V3 HE Magnetic Tenkeyless 8KHz","category":"KEYBOARD","profiles":[{"name":"日常","payload":"eyJndWlkIjoiNGQ1YTFjYzItZmRkNy00OWQzLTlmOWItNzkwZGVmMDBhNTFhIiwibmFtZSI6IuaXpeW4uCIsImFjdHVhdGlvblBvaW50Ijp7IjAiOjEuMiwiMSI6MS4yfSwic3dpdGNoT2ZmTGlnaHRpbmciOnsiaXNEaXNwbGF5T24iOmZhbHNlLCJpc0lkbGVFbmFibGVkIjpmYWxzZSwiaWRsZU1pbnV0ZXMiOjF9LCJicmlnaHRuZXNzIjp7ImlzRW5hYmxlZCI6dHJ1ZSwidmFsdWUiOjEwfSwicXVpY2tFZmZlY3RzIjp7InNlbGVjdGVkRWZmZWN0SWQiOjEsInNlbGVjdGVkRWZmZWN0U2V0dGluZyI6eyJjb2xvcjEiOiIjMDBmZjAwIn19LCJwb2xsaW5nUmF0ZSI6ODAwMCwiZ2FtaW5nTW9kZSI6eyJzdGF0ZSI6MCwiaXNXaW5kb3dzS2V5RGlzYWJsZWQiOmZhbHNlLCJpc0FsdFRhYkRpc2FibGVkIjpmYWxzZSwiaXNBbHRGNERpc2FibGVkIjpmYWxzZSwiY3VzdG9tR2FtZU1vZGUiOnsiY29tYm9zIjpbeyJpZCI6MCwiZW5hYmxlZCI6ZmFsc2UsImtleTEiOiIiLCJrZXkyIjoiIn0seyJpZCI6MSwiZW5hYmxlZCI6ZmFsc2UsImtleTEiOiIiLCJrZXkyIjoiIn0seyJpZCI6MiwiZW5hYmxlZCI6ZmFsc2UsImtleTEiOiIiLCJrZXkyIjoiIn1dfX0sInNuYXBUYXAiOnsiaXNFbmFibGVkIjpmYWxzZSwia2V5TGlzdCI6W3siaWQiOjEsImtleTEiOiJLRVlfQSIsImtleTIiOiJLRVlfRCIsIm1vZGUiOiJMQVNUX0lOUFVUIn0seyJpZCI6Miwia2V5MSI6IktFWV9XIiwia2V5MiI6IktFWV9TIiwibW9kZSI6IkxBU1RfSU5QVVQifV0sInByZXNzZWRLZXlzIjpbXX0sImJvdHRvbURlYWR6b25lIjp7InZhbHVlIjoibWVkaXVtIn0sImNvbnRpbnVvdXNSYXBpZFRyaWdnZXIiOmZhbHNlLCJtYWNybyI6e30sIm1hcHBpbmdzIjpbeyJpbnB1dElEIjoiS0VZX1NQQUNFQkFSIiwiaW5wdXRUeXBlIjoiQW5hbG9nSW5wdXQiLCJpc0h5cGVyU2hpZnQiOmZhbHNlLCJtYXBwaW5nIjpbeyJvdXRwdXRUeXBlIjoia2V5Ym9hcmRHcm91cCIsImtleWJvYXJkR3JvdXAiOnt9LCJhY3R1YXRpb25Qb2ludCI6eyIwIjoxMzEwNCwiMSI6MTE0NjZ9LCJyYXBpZFRyaWdnZXIiOnsibWFrZVNlbnNpdGl2aXR5IjoxMCwiYnJlYWtTZW5zaXRpdml0eSI6OCwiaXNFbmFibGVVcFN0cm9rZSI6dHJ1ZX19LHsiYWN0dWF0aW9uUG9pbnQiOnsiMCI6MTk2NTYsIjEiOjE4MDE4fSwiaXNEZWZhdWx0IjpmYWxzZSwib3V0cHV0VHlwZSI6ImRlZmF1bHRHcm91cCIsImlzSHlwZXJTaGlmdCI6ZmFsc2V9XX0seyJpbnB1dElEIjoiS0VZX1NQQUNFQkFSIiwiaW5wdXRUeXBlIjoiQW5hbG9nSW5wdXQiLCJpc0h5cGVyU2hpZnQiOnRydWUsIm1hcHBpbmciOlt7Im91dHB1dFR5cGUiOiJrZXlib2FyZEdyb3VwIiwia2V5Ym9hcmRHcm91cCI6e30sImFjdHVhdGlvblBvaW50Ijp7IjAiOjEzMTA0LCIxIjoxMTQ2Nn0sInJhcGlkVHJpZ2dlciI6eyJtYWtlU2Vuc2l0aXZpdHkiOjEwLCJicmVha1NlbnNpdGl2aXR5Ijo4LCJpc0VuYWJsZVVwU3Ryb2tlIjp0cnVlfX0seyJhY3R1YXRpb25Qb2ludCI6eyIwIjoxOTY1NiwiMSI6MTgwMTh9LCJpc0RlZmF1bHQiOmZhbHNlLCJvdXRwdXRUeXBlIjoiZGVmYXVsdEdyb3VwIiwiaXNIeXBlclNoaWZ0IjpmYWxzZX1dfSx7ImlucHV0SUQiOiJLRVlfVyIsImlucHV0VHlwZSI6IkFuYWxvZ0lucHV0IiwiaXNIeXBlclNoaWZ0IjpmYWxzZSwibWFwcGluZyI6W3sib3V0cHV0VHlwZSI6ImtleWJvYXJkR3JvdXAiLCJrZXlib2FyZEdyb3VwIjp7fSwiYWN0dWF0aW9uUG9pbnQiOnsiMCI6NDkxNCwiMSI6MzI3Nn0sInJhcGlkVHJpZ2dlciI6eyJtYWtlU2Vuc2l0aXZpdHkiOjEwLCJicmVha1NlbnNpdGl2aXR5Ijo4LCJpc0VuYWJsZVVwU3Ryb2tlIjp0cnVlfX0seyJhY3R1YXRpb25Qb2ludCI6eyIwIjo0OTE0LCIxIjozMjc2fSwiaXNEZWZhdWx0IjpmYWxzZSwib3V0cHV0VHlwZSI6ImRlZmF1bHRHcm91cCIsImlzSHlwZXJTaGlmdCI6ZmFsc2V9XX0seyJpbnB1dElEIjoiS0VZX1ciLCJpbnB1dFR5cGUiOiJBbmFsb2dJbnB1dCIsImlzSHlwZXJTaGlmdCI6dHJ1ZSwibWFwcGluZyI6W3sib3V0cHV0VHlwZSI6ImtleWJvYXJkR3JvdXAiLCJrZXlib2FyZEdyb3VwIjp7fSwiYWN0dWF0aW9uUG9pbnQiOnsiMCI6NDkxNCwiMSI6MzI3Nn0sInJhcGlkVHJpZ2dlciI6eyJtYWtlU2Vuc2l0aXZpdHkiOjEwLCJicmVha1NlbnNpdGl2aXR5Ijo4LCJpc0VuYWJsZVVwU3Ryb2tlIjp0cnVlfX0seyJhY3R1YXRpb25Qb2ludCI6eyIwIjo0OTE0LCIxIjozMjc2fSwiaXNEZWZhdWx0IjpmYWxzZSwib3V0cHV0VHlwZSI6ImRlZmF1bHRHcm91cCIsImlzSHlwZXJTaGlmdCI6ZmFsc2V9XX0seyJpbnB1dElEIjoiS0VZX0EiLCJpbnB1dFR5cGUiOiJBbmFsb2dJbnB1dCIsImlzSHlwZXJTaGlmdCI6ZmFsc2UsIm1hcHBpbmciOlt7Im91dHB1dFR5cGUiOiJrZXlib2FyZEdyb3VwIiwia2V5Ym9hcmRHcm91cCI6e30sImFjdHVhdGlvblBvaW50Ijp7IjAiOjQ5MTQsIjEiOjMyNzZ9LCJyYXBpZFRyaWdnZXIiOnsibWFrZVNlbnNpdGl2aXR5IjoxMCwiYnJlYWtTZW5zaXRpdml0eSI6OCwiaXNFbmFibGVVcFN0cm9rZSI6dHJ1ZX19LHsiYWN0dWF0aW9uUG9pbnQiOnsiMCI6NDkxNCwiMSI6MzI3Nn0sImlzRGVmYXVsdCI6ZmFsc2UsIm91dHB1dFR5cGUiOiJkZWZhdWx0R3JvdXAiLCJpc0h5cGVyU2hpZnQiOmZhbHNlfV19LHsiaW5wdXRJRCI6IktFWV9BIiwiaW5wdXRUeXBlIjoiQW5hbG9nSW5wdXQiLCJpc0h5cGVyU2hpZnQiOnRydWUsIm1hcHBpbmciOlt7Im91dHB1dFR5cGUiOiJrZXlib2FyZEdyb3VwIiwia2V5Ym9hcmRHcm91cCI6e30sImFjdHVhdGlvblBvaW50Ijp7IjAiOjQ5MTQsIjEiOjMyNzZ9LCJyYXBpZFRyaWdnZXIiOnsibWFrZVNlbnNpdGl2aXR5IjoxMCwiYnJlYWtTZW5zaXRpdml0eSI6OCwiaXNFbmFibGVVcFN0cm9rZSI6dHJ1ZX19LHsiYWN0dWF0aW9uUG9pbnQiOnsiMCI6NDkxNCwiMSI6MzI3Nn0sImlzRGVmYXVsdCI6ZmFsc2UsIm91dHB1dFR5cGUiOiJkZWZhdWx0R3JvdXAiLCJpc0h5cGVyU2hpZnQiOmZhbHNlfV19LHsiaW5wdXRJRCI6IktFWV9TIiwiaW5wdXRUeXBlIjoiQW5hbG9nSW5wdXQiLCJpc0h5cGVyU2hpZnQiOmZhbHNlLCJtYXBwaW5nIjpbeyJvdXRwdXRUeXBlIjoia2V5Ym9hcmRHcm91cCIsImtleWJvYXJkR3JvdXAiOnt9LCJhY3R1YXRpb25Qb2ludCI6eyIwIjo0OTE0LCIxIjozMjc2fSwicmFwaWRUcmlnZ2VyIjp7Im1ha2VTZW5zaXRpdml0eSI6MTAsImJyZWFrU2Vuc2l0aXZpdHkiOjgsImlzRW5hYmxlVXBTdHJva2UiOnRydWV9fSx7ImFjdHVhdGlvblBvaW50Ijp7IjAiOjQ5MTQsIjEiOjMyNzZ9LCJpc0RlZmF1bHQiOmZhbHNlLCJvdXRwdXRUeXBlIjoiZGVmYXVsdEdyb3VwIiwiaXNIeXBlclNoaWZ0IjpmYWxzZX1dfSx7ImlucHV0SUQiOiJLRVlfUyIsImlucHV0VHlwZSI6IkFuYWxvZ0lucHV0IiwiaXNIeXBlclNoaWZ0Ijp0cnVlLCJtYXBwaW5nIjpbeyJvdXRwdXRUeXBlIjoia2V5Ym9hcmRHcm91cCIsImtleWJvYXJkR3JvdXAiOnt9LCJhY3R1YXRpb25Qb2ludCI6eyIwIjo0OTE0LCIxIjozMjc2fSwicmFwaWRUcmlnZ2VyIjp7Im1ha2VTZW5zaXRpdml0eSI6MTAsImJyZWFrU2Vuc2l0aXZpdHkiOjgsImlzRW5hYmxlVXBTdHJva2UiOnRydWV9fSx7ImFjdHVhdGlvblBvaW50Ijp7IjAiOjQ5MTQsIjEiOjMyNzZ9LCJpc0RlZmF1bHQiOmZhbHNlLCJvdXRwdXRUeXBlIjoiZGVmYXVsdEdyb3VwIiwiaXNIeXBlclNoaWZ0IjpmYWxzZX1dfSx7ImlucHV0SUQiOiJLRVlfRCIsImlucHV0VHlwZSI6IkFuYWxvZ0lucHV0IiwiaXNIeXBlclNoaWZ0IjpmYWxzZSwibWFwcGluZyI6W3sib3V0cHV0VHlwZSI6ImtleWJvYXJkR3JvdXAiLCJrZXlib2FyZEdyb3VwIjp7fSwiYWN0dWF0aW9uUG9pbnQiOnsiMCI6NDkxNCwiMSI6MzI3Nn0sInJhcGlkVHJpZ2dlciI6eyJtYWtlU2Vuc2l0aXZpdHkiOjEwLCJicmVha1NlbnNpdGl2aXR5Ijo4LCJpc0VuYWJsZVVwU3Ryb2tlIjp0cnVlfX0seyJhY3R1YXRpb25Qb2ludCI6eyIwIjo0OTE0LCIxIjozMjc2fSwiaXNEZWZhdWx0IjpmYWxzZSwib3V0cHV0VHlwZSI6ImRlZmF1bHRHcm91cCIsImlzSHlwZXJTaGlmdCI6ZmFsc2V9XX0seyJpbnB1dElEIjoiS0VZX0QiLCJpbnB1dFR5cGUiOiJBbmFsb2dJbnB1dCIsImlzSHlwZXJTaGlmdCI6dHJ1ZSwibWFwcGluZyI6W3sib3V0cHV0VHlwZSI6ImtleWJvYXJkR3JvdXAiLCJrZXlib2FyZEdyb3VwIjp7fSwiYWN0dWF0aW9uUG9pbnQiOnsiMCI6NDkxNCwiMSI6MzI3Nn0sInJhcGlkVHJpZ2dlciI6eyJtYWtlU2Vuc2l0aXZpdHkiOjEwLCJicmVha1NlbnNpdGl2aXR5Ijo4LCJpc0VuYWJsZVVwU3Ryb2tlIjp0cnVlfX0seyJhY3R1YXRpb25Qb2ludCI6eyIwIjo0OTE0LCIxIjozMjc2fSwiaXNEZWZhdWx0IjpmYWxzZSwib3V0cHV0VHlwZSI6ImRlZmF1bHRHcm91cCIsImlzSHlwZXJTaGlmdCI6ZmFsc2V9XX1dLCJjYWxpYnJhdGVkS2V5cyI6W10sImlzRW5hYmxlS2V5Ym9hcmRLZXlzIjp0cnVlLCJpc0dhbWVwYWRPdmVycmlkZSI6dHJ1ZSwic2luZ2xlS2V5U25hcFRhcCI6eyJpc0VuYWJsZWQiOmZhbHNlLCJrZXlMaXN0IjpbXX0sImludGVycnVwdEtleSI6eyJpc0VuYWJsZWQiOmZhbHNlLCJpbnRlcnJ1cHRpb25LZXkiOiJhbnkiLCJpbnRlcnJ1cHRzIjpbXX0sImR1YWxLZXlwcmVzc1ByaW9yaXR5Ijp7ImlzRW5hYmxlZCI6ZmFsc2UsImtleXMiOltdfX0=","hash":"6015d4c39c24af17a66b712ede7961d2"},{"name":"瓦","payload":"eyJndWlkIjoiYzYyYTA3NDktMzdjYy00YmM1LWFlMTktYWVkYTIzNWE5YWJmIiwibmFtZSI6IueTpiIsImFjdHVhdGlvblBvaW50Ijp7IjAiOjEuMiwiMSI6MS4yfSwic3dpdGNoT2ZmTGlnaHRpbmciOnsiaXNEaXNwbGF5T24iOmZhbHNlLCJpc0lkbGVFbmFibGVkIjpmYWxzZSwiaWRsZU1pbnV0ZXMiOjF9LCJicmlnaHRuZXNzIjp7ImlzRW5hYmxlZCI6ZmFsc2UsInZhbHVlIjowfSwicXVpY2tFZmZlY3RzIjp7InNlbGVjdGVkRWZmZWN0SWQiOjN9LCJwb2xsaW5nUmF0ZSI6ODAwMCwiZ2FtaW5nTW9kZSI6eyJzdGF0ZSI6MCwiaXNXaW5kb3dzS2V5RGlzYWJsZWQiOmZhbHNlLCJpc0FsdFRhYkRpc2FibGVkIjpmYWxzZSwiaXNBbHRGNERpc2FibGVkIjpmYWxzZSwiY3VzdG9tR2FtZU1vZGUiOnsiY29tYm9zIjpbeyJpZCI6MCwiZW5hYmxlZCI6ZmFsc2UsImtleTEiOiIiLCJrZXkyIjoiIn0seyJpZCI6MSwiZW5hYmxlZCI6ZmFsc2UsImtleTEiOiIiLCJrZXkyIjoiIn0seyJpZCI6MiwiZW5hYmxlZCI6ZmFsc2UsImtleTEiOiIiLCJrZXkyIjoiIn1dfX0sInNuYXBUYXAiOnsiaXNFbmFibGVkIjp0cnVlLCJrZXlMaXN0IjpbeyJpZCI6MSwia2V5MSI6IktFWV9BIiwia2V5MiI6IktFWV9EIiwibW9kZSI6IkxBU1RfSU5QVVQifSx7ImtleTEiOiJLRVlfVyIsImtleTIiOiJLRVlfUyIsImlkIjoyLCJtb2RlIjoiTEFTVF9JTlBVVCJ9XSwicHJlc3NlZEtleXMiOltdfSwiYm90dG9tRGVhZHpvbmUiOnsidmFsdWUiOiJyZXNwb25zaXZlIn0sImNvbnRpbnVvdXNSYXBpZFRyaWdnZXIiOmZhbHNlLCJtYWNybyI6e30sIm1hcHBpbmdzIjpbeyJpbnB1dElEIjoiS0VZX1NQQUNFQkFSIiwiaW5wdXRUeXBlIjoiQW5hbG9nSW5wdXQiLCJpc0h5cGVyU2hpZnQiOmZhbHNlLCJtYXBwaW5nIjpbeyJvdXRwdXRUeXBlIjoia2V5Ym9hcmRHcm91cCIsImtleWJvYXJkR3JvdXAiOnt9LCJhY3R1YXRpb25Qb2ludCI6eyIwIjoxMzEwNCwiMSI6MTE0NjZ9LCJyYXBpZFRyaWdnZXIiOnsibWFrZVNlbnNpdGl2aXR5IjoxMCwiYnJlYWtTZW5zaXRpdml0eSI6OCwiaXNFbmFibGVVcFN0cm9rZSI6dHJ1ZX19LHsiYWN0dWF0aW9uUG9pbnQiOnsiMCI6MTk2NTYsIjEiOjE4MDE4fSwiaXNEZWZhdWx0IjpmYWxzZSwib3V0cHV0VHlwZSI6ImRlZmF1bHRHcm91cCIsImlzSHlwZXJTaGlmdCI6ZmFsc2V9XX0seyJpbnB1dElEIjoiS0VZX1NQQUNFQkFSIiwiaW5wdXRUeXBlIjoiQW5hbG9nSW5wdXQiLCJpc0h5cGVyU2hpZnQiOnRydWUsIm1hcHBpbmciOlt7Im91dHB1dFR5cGUiOiJrZXlib2FyZEdyb3VwIiwia2V5Ym9hcmRHcm91cCI6e30sImFjdHVhdGlvblBvaW50Ijp7IjAiOjEzMTA0LCIxIjoxMTQ2Nn0sInJhcGlkVHJpZ2dlciI6eyJtYWtlU2Vuc2l0aXZpdHkiOjEwLCJicmVha1NlbnNpdGl2aXR5Ijo4LCJpc0VuYWJsZVVwU3Ryb2tlIjp0cnVlfX0seyJhY3R1YXRpb25Qb2ludCI6eyIwIjoxOTY1NiwiMSI6MTgwMTh9LCJpc0RlZmF1bHQiOmZhbHNlLCJvdXRwdXRUeXBlIjoiZGVmYXVsdEdyb3VwIiwiaXNIeXBlclNoaWZ0IjpmYWxzZX1dfSx7ImlucHV0SUQiOiJLRVlfVyIsImlucHV0VHlwZSI6IkFuYWxvZ0lucHV0IiwiaXNIeXBlclNoaWZ0IjpmYWxzZSwibWFwcGluZyI6W3sib3V0cHV0VHlwZSI6ImtleWJvYXJkR3JvdXAiLCJrZXlib2FyZEdyb3VwIjp7fSwiYWN0dWF0aW9uUG9pbnQiOnsiMCI6NDkxNCwiMSI6MzI3Nn0sInJhcGlkVHJpZ2dlciI6eyJtYWtlU2Vuc2l0aXZpdHkiOjEwLCJicmVha1NlbnNpdGl2aXR5Ijo4LCJpc0VuYWJsZVVwU3Ryb2tlIjp0cnVlfX0seyJhY3R1YXRpb25Qb2ludCI6eyIwIjo0OTE0LCIxIjozMjc2fSwiaXNEZWZhdWx0IjpmYWxzZSwib3V0cHV0VHlwZSI6ImRlZmF1bHRHcm91cCIsImlzSHlwZXJTaGlmdCI6ZmFsc2V9XX0seyJpbnB1dElEIjoiS0VZX1ciLCJpbnB1dFR5cGUiOiJBbmFsb2dJbnB1dCIsImlzSHlwZXJTaGlmdCI6dHJ1ZSwibWFwcGluZyI6W3sib3V0cHV0VHlwZSI6ImtleWJvYXJkR3JvdXAiLCJrZXlib2FyZEdyb3VwIjp7fSwiYWN0dWF0aW9uUG9pbnQiOnsiMCI6NDkxNCwiMSI6MzI3Nn0sInJhcGlkVHJpZ2dlciI6eyJtYWtlU2Vuc2l0aXZpdHkiOjEwLCJicmVha1NlbnNpdGl2aXR5Ijo4LCJpc0VuYWJsZVVwU3Ryb2tlIjp0cnVlfX0seyJhY3R1YXRpb25Qb2ludCI6eyIwIjo0OTE0LCIxIjozMjc2fSwiaXNEZWZhdWx0IjpmYWxzZSwib3V0cHV0VHlwZSI6ImRlZmF1bHRHcm91cCIsImlzSHlwZXJTaGlmdCI6ZmFsc2V9XX0seyJpbnB1dElEIjoiS0VZX0EiLCJpbnB1dFR5cGUiOiJBbmFsb2dJbnB1dCIsImlzSHlwZXJTaGlmdCI6ZmFsc2UsIm1hcHBpbmciOlt7Im91dHB1dFR5cGUiOiJrZXlib2FyZEdyb3VwIiwia2V5Ym9hcmRHcm91cCI6e30sImFjdHVhdGlvblBvaW50Ijp7IjAiOjQ5MTQsIjEiOjMyNzZ9LCJyYXBpZFRyaWdnZXIiOnsibWFrZVNlbnNpdGl2aXR5IjoxMCwiYnJlYWtTZW5zaXRpdml0eSI6OCwiaXNFbmFibGVVcFN0cm9rZSI6dHJ1ZX19LHsiYWN0dWF0aW9uUG9pbnQiOnsiMCI6NDkxNCwiMSI6MzI3Nn0sImlzRGVmYXVsdCI6ZmFsc2UsIm91dHB1dFR5cGUiOiJkZWZhdWx0R3JvdXAiLCJpc0h5cGVyU2hpZnQiOmZhbHNlfV19LHsiaW5wdXRJRCI6IktFWV9BIiwiaW5wdXRUeXBlIjoiQW5hbG9nSW5wdXQiLCJpc0h5cGVyU2hpZnQiOnRydWUsIm1hcHBpbmciOlt7Im91dHB1dFR5cGUiOiJrZXlib2FyZEdyb3VwIiwia2V5Ym9hcmRHcm91cCI6e30sImFjdHVhdGlvblBvaW50Ijp7IjAiOjQ5MTQsIjEiOjMyNzZ9LCJyYXBpZFRyaWdnZXIiOnsibWFrZVNlbnNpdGl2aXR5IjoxMCwiYnJlYWtTZW5zaXRpdml0eSI6OCwiaXNFbmFibGVVcFN0cm9rZSI6dHJ1ZX19LHsiYWN0dWF0aW9uUG9pbnQiOnsiMCI6NDkxNCwiMSI6MzI3Nn0sImlzRGVmYXVsdCI6ZmFsc2UsIm91dHB1dFR5cGUiOiJkZWZhdWx0R3JvdXAiLCJpc0h5cGVyU2hpZnQiOmZhbHNlfV19LHsiaW5wdXRJRCI6IktFWV9TIiwiaW5wdXRUeXBlIjoiQW5hbG9nSW5wdXQiLCJpc0h5cGVyU2hpZnQiOmZhbHNlLCJtYXBwaW5nIjpbeyJvdXRwdXRUeXBlIjoia2V5Ym9hcmRHcm91cCIsImtleWJvYXJkR3JvdXAiOnt9LCJhY3R1YXRpb25Qb2ludCI6eyIwIjo0OTE0LCIxIjozMjc2fSwicmFwaWRUcmlnZ2VyIjp7Im1ha2VTZW5zaXRpdml0eSI6MTAsImJyZWFrU2Vuc2l0aXZpdHkiOjgsImlzRW5hYmxlVXBTdHJva2UiOnRydWV9fSx7ImFjdHVhdGlvblBvaW50Ijp7IjAiOjQ5MTQsIjEiOjMyNzZ9LCJpc0RlZmF1bHQiOmZhbHNlLCJvdXRwdXRUeXBlIjoiZGVmYXVsdEdyb3VwIiwiaXNIeXBlclNoaWZ0IjpmYWxzZX1dfSx7ImlucHV0SUQiOiJLRVlfUyIsImlucHV0VHlwZSI6IkFuYWxvZ0lucHV0IiwiaXNIeXBlclNoaWZ0Ijp0cnVlLCJtYXBwaW5nIjpbeyJvdXRwdXRUeXBlIjoia2V5Ym9hcmRHcm91cCIsImtleWJvYXJkR3JvdXAiOnt9LCJhY3R1YXRpb25Qb2ludCI6eyIwIjo0OTE0LCIxIjozMjc2fSwicmFwaWRUcmlnZ2VyIjp7Im1ha2VTZW5zaXRpdml0eSI6MTAsImJyZWFrU2Vuc2l0aXZpdHkiOjgsImlzRW5hYmxlVXBTdHJva2UiOnRydWV9fSx7ImFjdHVhdGlvblBvaW50Ijp7IjAiOjQ5MTQsIjEiOjMyNzZ9LCJpc0RlZmF1bHQiOmZhbHNlLCJvdXRwdXRUeXBlIjoiZGVmYXVsdEdyb3VwIiwiaXNIeXBlclNoaWZ0IjpmYWxzZX1dfSx7ImlucHV0SUQiOiJLRVlfRCIsImlucHV0VHlwZSI6IkFuYWxvZ0lucHV0IiwiaXNIeXBlclNoaWZ0IjpmYWxzZSwibWFwcGluZyI6W3sib3V0cHV0VHlwZSI6ImtleWJvYXJkR3JvdXAiLCJrZXlib2FyZEdyb3VwIjp7fSwiYWN0dWF0aW9uUG9pbnQiOnsiMCI6NDkxNCwiMSI6MzI3Nn0sInJhcGlkVHJpZ2dlciI6eyJtYWtlU2Vuc2l0aXZpdHkiOjEwLCJicmVha1NlbnNpdGl2aXR5Ijo4LCJpc0VuYWJsZVVwU3Ryb2tlIjp0cnVlfX0seyJhY3R1YXRpb25Qb2ludCI6eyIwIjo0OTE0LCIxIjozMjc2fSwiaXNEZWZhdWx0IjpmYWxzZSwib3V0cHV0VHlwZSI6ImRlZmF1bHRHcm91cCIsImlzSHlwZXJTaGlmdCI6ZmFsc2V9XX0seyJpbnB1dElEIjoiS0VZX0QiLCJpbnB1dFR5cGUiOiJBbmFsb2dJbnB1dCIsImlzSHlwZXJTaGlmdCI6dHJ1ZSwibWFwcGluZyI6W3sib3V0cHV0VHlwZSI6ImtleWJvYXJkR3JvdXAiLCJrZXlib2FyZEdyb3VwIjp7fSwiYWN0dWF0aW9uUG9pbnQiOnsiMCI6NDkxNCwiMSI6MzI3Nn0sInJhcGlkVHJpZ2dlciI6eyJtYWtlU2Vuc2l0aXZpdHkiOjEwLCJicmVha1NlbnNpdGl2aXR5Ijo4LCJpc0VuYWJsZVVwU3Ryb2tlIjp0cnVlfX0seyJhY3R1YXRpb25Qb2ludCI6eyIwIjo0OTE0LCIxIjozMjc2fSwiaXNEZWZhdWx0IjpmYWxzZSwib3V0cHV0VHlwZSI6ImRlZmF1bHRHcm91cCIsImlzSHlwZXJTaGlmdCI6ZmFsc2V9XX1dLCJjYWxpYnJhdGVkS2V5cyI6W10sImlzRW5hYmxlS2V5Ym9hcmRLZXlzIjp0cnVlLCJpc0dhbWVwYWRPdmVycmlkZSI6dHJ1ZSwic2luZ2xlS2V5U25hcFRhcCI6eyJpc0VuYWJsZWQiOmZhbHNlLCJrZXlMaXN0IjpbXX0sImludGVycnVwdEtleSI6eyJpc0VuYWJsZWQiOmZhbHNlLCJpbnRlcnJ1cHRpb25LZXkiOiJhbnkiLCJpbnRlcnJ1cHRzIjpbXX0sImR1YWxLZXlwcmVzc1ByaW9yaXR5Ijp7ImlzRW5hYmxlZCI6dHJ1ZSwia2V5cyI6WyJLRVlfVyIsIktFWV9BIiwiS0VZX0QiLCJLRVlfUyJdfX0=","hash":"1581e76a55517d1b9f4aa3696175cc73"},{"name":"cs","payload":"eyJndWlkIjoiMzVkYWFkOGUtNzdjYi00NTA1LTliYTYtZTdiMTg1NjcyOTNhIiwibmFtZSI6ImNzIiwiYWN0dWF0aW9uUG9pbnQiOnsiMCI6MS4yLCIxIjoxLjJ9LCJzd2l0Y2hPZmZMaWdodGluZyI6eyJpc0Rpc3BsYXlPbiI6ZmFsc2UsImlzSWRsZUVuYWJsZWQiOmZhbHNlLCJpZGxlTWludXRlcyI6MX0sImJyaWdodG5lc3MiOnsiaXNFbmFibGVkIjpmYWxzZSwidmFsdWUiOjB9LCJxdWlja0VmZmVjdHMiOnsic2VsZWN0ZWRFZmZlY3RJZCI6M30sInBvbGxpbmdSYXRlIjo4MDAwLCJnYW1pbmdNb2RlIjp7InN0YXRlIjowLCJpc1dpbmRvd3NLZXlEaXNhYmxlZCI6ZmFsc2UsImlzQWx0VGFiRGlzYWJsZWQiOmZhbHNlLCJpc0FsdEY0RGlzYWJsZWQiOmZhbHNlLCJjdXN0b21HYW1lTW9kZSI6eyJjb21ib3MiOlt7ImlkIjowLCJlbmFibGVkIjpmYWxzZSwia2V5MSI6IiIsImtleTIiOiIifSx7ImlkIjoxLCJlbmFibGVkIjpmYWxzZSwia2V5MSI6IiIsImtleTIiOiIifSx7ImlkIjoyLCJlbmFibGVkIjpmYWxzZSwia2V5MSI6IiIsImtleTIiOiIifV19fSwic25hcFRhcCI6eyJpc0VuYWJsZWQiOmZhbHNlLCJrZXlMaXN0IjpbeyJpZCI6MSwia2V5MSI6IktFWV9BIiwia2V5MiI6IktFWV9EIiwibW9kZSI6IkxBU1RfSU5QVVQifV19LCJib3R0b21EZWFkem9uZSI6eyJ2YWx1ZSI6InJlc3BvbnNpdmUifSwiY29udGludW91c1JhcGlkVHJpZ2dlciI6ZmFsc2UsIm1hY3JvIjp7fSwibWFwcGluZ3MiOlt7ImlucHV0SUQiOiJLRVlfU1BBQ0VCQVIiLCJpbnB1dFR5cGUiOiJBbmFsb2dJbnB1dCIsImlzSHlwZXJTaGlmdCI6ZmFsc2UsIm1hcHBpbmciOlt7Im91dHB1dFR5cGUiOiJrZXlib2FyZEdyb3VwIiwia2V5Ym9hcmRHcm91cCI6e30sImFjdHVhdGlvblBvaW50Ijp7IjAiOjEzMTA0LCIxIjoxMTQ2Nn0sInJhcGlkVHJpZ2dlciI6eyJtYWtlU2Vuc2l0aXZpdHkiOjEwLCJicmVha1NlbnNpdGl2aXR5Ijo4LCJpc0VuYWJsZVVwU3Ryb2tlIjp0cnVlfX0seyJhY3R1YXRpb25Qb2ludCI6eyIwIjoxOTY1NiwiMSI6MTgwMTh9LCJpc0RlZmF1bHQiOmZhbHNlLCJvdXRwdXRUeXBlIjoiZGVmYXVsdEdyb3VwIiwiaXNIeXBlclNoaWZ0IjpmYWxzZX1dfSx7ImlucHV0SUQiOiJLRVlfU1BBQ0VCQVIiLCJpbnB1dFR5cGUiOiJBbmFsb2dJbnB1dCIsImlzSHlwZXJTaGlmdCI6dHJ1ZSwibWFwcGluZyI6W3sib3V0cHV0VHlwZSI6ImtleWJvYXJkR3JvdXAiLCJrZXlib2FyZEdyb3VwIjp7fSwiYWN0dWF0aW9uUG9pbnQiOnsiMCI6MTMxMDQsIjEiOjExNDY2fSwicmFwaWRUcmlnZ2VyIjp7Im1ha2VTZW5zaXRpdml0eSI6MTAsImJyZWFrU2Vuc2l0aXZpdHkiOjgsImlzRW5hYmxlVXBTdHJva2UiOnRydWV9fSx7ImFjdHVhdGlvblBvaW50Ijp7IjAiOjE5NjU2LCIxIjoxODAxOH0sImlzRGVmYXVsdCI6ZmFsc2UsIm91dHB1dFR5cGUiOiJkZWZhdWx0R3JvdXAiLCJpc0h5cGVyU2hpZnQiOmZhbHNlfV19LHsiaW5wdXRJRCI6IktFWV9XIiwiaW5wdXRUeXBlIjoiQW5hbG9nSW5wdXQiLCJpc0h5cGVyU2hpZnQiOmZhbHNlLCJtYXBwaW5nIjpbeyJvdXRwdXRUeXBlIjoia2V5Ym9hcmRHcm91cCIsImtleWJvYXJkR3JvdXAiOnt9LCJhY3R1YXRpb25Qb2ludCI6eyIwIjo0OTE0LCIxIjozMjc2fSwicmFwaWRUcmlnZ2VyIjp7Im1ha2VTZW5zaXRpdml0eSI6MTAsImJyZWFrU2Vuc2l0aXZpdHkiOjgsImlzRW5hYmxlVXBTdHJva2UiOnRydWV9fSx7ImFjdHVhdGlvblBvaW50Ijp7IjAiOjQ5MTQsIjEiOjMyNzZ9LCJpc0RlZmF1bHQiOmZhbHNlLCJvdXRwdXRUeXBlIjoiZGVmYXVsdEdyb3VwIiwiaXNIeXBlclNoaWZ0IjpmYWxzZX1dfSx7ImlucHV0SUQiOiJLRVlfVyIsImlucHV0VHlwZSI6IkFuYWxvZ0lucHV0IiwiaXNIeXBlclNoaWZ0Ijp0cnVlLCJtYXBwaW5nIjpbeyJvdXRwdXRUeXBlIjoia2V5Ym9hcmRHcm91cCIsImtleWJvYXJkR3JvdXAiOnt9LCJhY3R1YXRpb25Qb2ludCI6eyIwIjo0OTE0LCIxIjozMjc2fSwicmFwaWRUcmlnZ2VyIjp7Im1ha2VTZW5zaXRpdml0eSI6MTAsImJyZWFrU2Vuc2l0aXZpdHkiOjgsImlzRW5hYmxlVXBTdHJva2UiOnRydWV9fSx7ImFjdHVhdGlvblBvaW50Ijp7IjAiOjQ5MTQsIjEiOjMyNzZ9LCJpc0RlZmF1bHQiOmZhbHNlLCJvdXRwdXRUeXBlIjoiZGVmYXVsdEdyb3VwIiwiaXNIeXBlclNoaWZ0IjpmYWxzZX1dfSx7ImlucHV0SUQiOiJLRVlfQSIsImlucHV0VHlwZSI6IkFuYWxvZ0lucHV0IiwiaXNIeXBlclNoaWZ0IjpmYWxzZSwibWFwcGluZyI6W3sib3V0cHV0VHlwZSI6ImtleWJvYXJkR3JvdXAiLCJrZXlib2FyZEdyb3VwIjp7fSwiYWN0dWF0aW9uUG9pbnQiOnsiMCI6NDkxNCwiMSI6MzI3Nn0sInJhcGlkVHJpZ2dlciI6eyJtYWtlU2Vuc2l0aXZpdHkiOjEwLCJicmVha1NlbnNpdGl2aXR5Ijo4LCJpc0VuYWJsZVVwU3Ryb2tlIjp0cnVlfX0seyJhY3R1YXRpb25Qb2ludCI6eyIwIjo0OTE0LCIxIjozMjc2fSwiaXNEZWZhdWx0IjpmYWxzZSwib3V0cHV0VHlwZSI6ImRlZmF1bHRHcm91cCIsImlzSHlwZXJTaGlmdCI6ZmFsc2V9XX0seyJpbnB1dElEIjoiS0VZX0EiLCJpbnB1dFR5cGUiOiJBbmFsb2dJbnB1dCIsImlzSHlwZXJTaGlmdCI6dHJ1ZSwibWFwcGluZyI6W3sib3V0cHV0VHlwZSI6ImtleWJvYXJkR3JvdXAiLCJrZXlib2FyZEdyb3VwIjp7fSwiYWN0dWF0aW9uUG9pbnQiOnsiMCI6NDkxNCwiMSI6MzI3Nn0sInJhcGlkVHJpZ2dlciI6eyJtYWtlU2Vuc2l0aXZpdHkiOjEwLCJicmVha1NlbnNpdGl2aXR5Ijo4LCJpc0VuYWJsZVVwU3Ryb2tlIjp0cnVlfX0seyJhY3R1YXRpb25Qb2ludCI6eyIwIjo0OTE0LCIxIjozMjc2fSwiaXNEZWZhdWx0IjpmYWxzZSwib3V0cHV0VHlwZSI6ImRlZmF1bHRHcm91cCIsImlzSHlwZXJTaGlmdCI6ZmFsc2V9XX0seyJpbnB1dElEIjoiS0VZX1MiLCJpbnB1dFR5cGUiOiJBbmFsb2dJbnB1dCIsImlzSHlwZXJTaGlmdCI6ZmFsc2UsIm1hcHBpbmciOlt7Im91dHB1dFR5cGUiOiJrZXlib2FyZEdyb3VwIiwia2V5Ym9hcmRHcm91cCI6e30sImFjdHVhdGlvblBvaW50Ijp7IjAiOjQ5MTQsIjEiOjMyNzZ9LCJyYXBpZFRyaWdnZXIiOnsibWFrZVNlbnNpdGl2aXR5IjoxMCwiYnJlYWtTZW5zaXRpdml0eSI6OCwiaXNFbmFibGVVcFN0cm9rZSI6dHJ1ZX19LHsiYWN0dWF0aW9uUG9pbnQiOnsiMCI6NDkxNCwiMSI6MzI3Nn0sImlzRGVmYXVsdCI6ZmFsc2UsIm91dHB1dFR5cGUiOiJkZWZhdWx0R3JvdXAiLCJpc0h5cGVyU2hpZnQiOmZhbHNlfV19LHsiaW5wdXRJRCI6IktFWV9TIiwiaW5wdXRUeXBlIjoiQW5hbG9nSW5wdXQiLCJpc0h5cGVyU2hpZnQiOnRydWUsIm1hcHBpbmciOlt7Im91dHB1dFR5cGUiOiJrZXlib2FyZEdyb3VwIiwia2V5Ym9hcmRHcm91cCI6e30sImFjdHVhdGlvblBvaW50Ijp7IjAiOjQ5MTQsIjEiOjMyNzZ9LCJyYXBpZFRyaWdnZXIiOnsibWFrZVNlbnNpdGl2aXR5IjoxMCwiYnJlYWtTZW5zaXRpdml0eSI6OCwiaXNFbmFibGVVcFN0cm9rZSI6dHJ1ZX19LHsiYWN0dWF0aW9uUG9pbnQiOnsiMCI6NDkxNCwiMSI6MzI3Nn0sImlzRGVmYXVsdCI6ZmFsc2UsIm91dHB1dFR5cGUiOiJkZWZhdWx0R3JvdXAiLCJpc0h5cGVyU2hpZnQiOmZhbHNlfV19LHsiaW5wdXRJRCI6IktFWV9EIiwiaW5wdXRUeXBlIjoiQW5hbG9nSW5wdXQiLCJpc0h5cGVyU2hpZnQiOmZhbHNlLCJtYXBwaW5nIjpbeyJvdXRwdXRUeXBlIjoia2V5Ym9hcmRHcm91cCIsImtleWJvYXJkR3JvdXAiOnt9LCJhY3R1YXRpb25Qb2ludCI6eyIwIjo0OTE0LCIxIjozMjc2fSwicmFwaWRUcmlnZ2VyIjp7Im1ha2VTZW5zaXRpdml0eSI6MTAsImJyZWFrU2Vuc2l0aXZpdHkiOjgsImlzRW5hYmxlVXBTdHJva2UiOnRydWV9fSx7ImFjdHVhdGlvblBvaW50Ijp7IjAiOjQ5MTQsIjEiOjMyNzZ9LCJpc0RlZmF1bHQiOmZhbHNlLCJvdXRwdXRUeXBlIjoiZGVmYXVsdEdyb3VwIiwiaXNIeXBlclNoaWZ0IjpmYWxzZX1dfSx7ImlucHV0SUQiOiJLRVlfRCIsImlucHV0VHlwZSI6IkFuYWxvZ0lucHV0IiwiaXNIeXBlclNoaWZ0Ijp0cnVlLCJtYXBwaW5nIjpbeyJvdXRwdXRUeXBlIjoia2V5Ym9hcmRHcm91cCIsImtleWJvYXJkR3JvdXAiOnt9LCJhY3R1YXRpb25Qb2ludCI6eyIwIjo0OTE0LCIxIjozMjc2fSwicmFwaWRUcmlnZ2VyIjp7Im1ha2VTZW5zaXRpdml0eSI6MTAsImJyZWFrU2Vuc2l0aXZpdHkiOjgsImlzRW5hYmxlVXBTdHJva2UiOnRydWV9fSx7ImFjdHVhdGlvblBvaW50Ijp7IjAiOjQ5MTQsIjEiOjMyNzZ9LCJpc0RlZmF1bHQiOmZhbHNlLCJvdXRwdXRUeXBlIjoiZGVmYXVsdEdyb3VwIiwiaXNIeXBlclNoaWZ0IjpmYWxzZX1dfV0sImNhbGlicmF0ZWRLZXlzIjpbXSwiaXNFbmFibGVLZXlib2FyZEtleXMiOnRydWUsImlzR2FtZXBhZE92ZXJyaWRlIjp0cnVlLCJzaW5nbGVLZXlTbmFwVGFwIjp7ImlzRW5hYmxlZCI6ZmFsc2UsImtleUxpc3QiOltdfSwiaW50ZXJydXB0S2V5Ijp7ImlzRW5hYmxlZCI6ZmFsc2UsImludGVycnVwdGlvbktleSI6ImFueSIsImludGVycnVwdHMiOltdfSwiZHVhbEtleXByZXNzUHJpb3JpdHkiOnsiaXNFbmFibGVkIjp0cnVlLCJrZXlzIjpbIktFWV9BIiwiS0VZX1ciLCJLRVlfRCIsIktFWV9TIl19fQ==","hash":"6307579e68990d64623904f392bdea34"}],"macros":[]}};
+
+/* ============================================================
+   5. Application State
+   ============================================================ */
+const state = {
+  fileName: '',
+  doc: null,              // live editable outer JSON
+  originalDoc: null,      // pristine snapshot for diff & reset
+  profiles: [],           // decoded payload objects parallel to doc.profiles
+  originalProfiles: [],   // pristine decoded payloads
+  activeProfileIdx: 0,
+  selectedPath: ['dynamicSensitivity'], // path into active profile payload
+  selectedPointIdx: 1,
+  collapsedGroups: new Set(['meta']),
+  expandedNodes: new Set(['dynamicSensitivity', 'dpiStages', 'snapTap', 'gamingMode']),
+  treeFilter: '',
+  rightTab: 'inspect',
+  showOriginalCurve: true,
+  snapToTwoDecimals: true,
+  xMaxOverride: null,
+  yMaxOverride: null,
+  draggingPt: null,
+};
+
+function getByPath(obj, path) {
+  let cur = obj;
+  for (const seg of path) {
+    if (cur == null) return undefined;
+    cur = cur[seg];
+  }
+  return cur;
+}
+
+function setByPath(obj, path, value) {
+  let cur = obj;
+  for (let i = 0; i < path.length - 1; i++) {
+    cur = cur[path[i]];
+  }
+  cur[path[path.length - 1]] = value;
+}
+
+function currentProfile() { return state.profiles[state.activeProfileIdx]; }
+function originalProfile() { return state.originalProfiles[state.activeProfileIdx]; }
+
+function computeProfileHash(payloadObj) {
+  return md5(stableStringify(payloadObj));
+}
+
+function isProfileDirty(idx) {
+  return stableStringify(state.profiles[idx]) !== stableStringify(state.originalProfiles[idx]);
+}
+
+function loadDocument(fileName, rawDoc) {
+  state.fileName = fileName;
+  state.doc = structuredClone(rawDoc);
+  state.originalDoc = structuredClone(rawDoc);
+  state.profiles = rawDoc.profiles.map(p => JSON.parse(b64DecodeUtf8(p.payload)));
+  state.originalProfiles = structuredClone(state.profiles);
+  state.activeProfileIdx = 0;
+  state.xMaxOverride = null;
+  state.yMaxOverride = null;
+  // Auto-select dynamicSensitivity if present, otherwise first top-level key
+  const p0 = state.profiles[0];
+  if (p0 && p0.dynamicSensitivity) {
+    state.selectedPath = ['dynamicSensitivity'];
+    state.selectedPointIdx = Math.min(1, (p0.dynamicSensitivity.points?.length || 1) - 1);
+  } else if (p0) {
+    const firstKey = Object.keys(p0).find(k => k !== 'guid' && k !== 'name') || Object.keys(p0)[0];
+    state.selectedPath = [firstKey];
+  }
+  renderAll();
+}
+
+function syncProfileMeta(idx) {
+  const prof = state.profiles[idx];
+  if (typeof prof.name === 'string') {
+    state.doc.profiles[idx].name = prof.name;
+  }
+  const jsonStr = JSON.stringify(prof);
+  state.doc.profiles[idx].payload = b64EncodeUtf8(jsonStr);
+  state.doc.profiles[idx].hash = computeProfileHash(prof);
+}
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => { el.style.display = 'none'; }, 2600);
+}
+
+/* ============================================================
+   6. Render Left Pane (Device, Profiles, Categorized Config Tree)
+   ============================================================ */
+function summarizeValue(val) {
+  if (val === null) return 'null';
+  if (typeof val === 'boolean') return val ? '开启' : '关闭';
+  if (typeof val === 'number') return String(Number.isInteger(val) ? val : round2(val));
+  if (typeof val === 'string') return val === '' ? '""' : val;
+  if (Array.isArray(val)) return `[${val.length} 项]`;
+  const ks = Object.keys(val);
+  return `{${ks.length} 字段}`;
+}
+
+function renderLeftPane() {
+  const doc = state.doc;
+  const devLabel = doc.deviceName || KNOWN_PRODUCTS[doc.productId] || `Razer Device #${doc.productId}`;
+  document.getElementById('devName').textContent = devLabel;
+  document.getElementById('devCategory').textContent = doc.category || 'UNKNOWN';
+  document.getElementById('devPid').textContent = `${doc.productId} (0x${Number(doc.productId).toString(16).toUpperCase().padStart(4,'0')})`;
+  document.getElementById('devMacros').textContent = (doc.macros || []).length;
+  document.getElementById('devFile').textContent = state.fileName;
+  document.getElementById('profileCount').textContent = state.profiles.length;
+
+  // Profile list
+  const listEl = document.getElementById('profileList');
+  listEl.innerHTML = '';
+  state.profiles.forEach((p, idx) => {
+    const dirty = isProfileDirty(idx);
+    const item = document.createElement('div');
+    item.className = 'profile-item' + (idx === state.activeProfileIdx ? ' active' : '');
+    const left = document.createElement('div');
+    left.style.minWidth = '0';
+    const title = document.createElement('div');
+    title.className = 'profile-name';
+    title.textContent = p.name || state.doc.profiles[idx].name || `Profile ${idx + 1}`;
+    const sub = document.createElement('div');
+    sub.className = 'profile-sub mono';
+    sub.textContent = (p.guid || '').slice(0, 13) + '…';
+    left.append(title, sub);
+    const right = document.createElement('div');
+    right.style.display = 'flex'; right.style.alignItems = 'center'; right.style.gap = '6px';
+    if (dirty) {
+      const dot = document.createElement('span');
+      dot.className = 'dirty-dot'; dot.title = '已修改，导出时自动重算 MD5';
+      right.appendChild(dot);
+    }
+    const keysBadge = document.createElement('span');
+    keysBadge.className = 'badge tabular';
+    keysBadge.textContent = `${Object.keys(p).length}项`;
+    right.appendChild(keysBadge);
+    item.append(left, right);
+    item.addEventListener('click', () => {
+      state.activeProfileIdx = idx;
+      state.xMaxOverride = null; state.yMaxOverride = null;
+      const cur = currentProfile();
+      if (getByPath(cur, state.selectedPath) === undefined) {
+        state.selectedPath = cur.dynamicSensitivity ? ['dynamicSensitivity'] : [Object.keys(cur)[0]];
+      }
+      renderAll();
+    });
+    listEl.appendChild(item);
+  });
+
+  // Categorized Config Tree
+  const prof = currentProfile();
+  const treeEl = document.getElementById('configTree');
+  treeEl.innerHTML = '';
+  const filter = state.treeFilter.trim().toLowerCase();
+
+  const assignedKeys = new Set();
+  DRIVER_GROUPS.forEach(g => g.keys.forEach(k => assignedKeys.add(k)));
+
+  const groupsToRender = DRIVER_GROUPS.map(g => {
+    let keys;
+    if (g.id === 'extended') {
+      keys = Object.keys(prof).filter(k => !assignedKeys.has(k));
+    } else {
+      keys = g.keys.filter(k => Object.prototype.hasOwnProperty.call(prof, k));
+    }
+    return { ...g, matchedKeys: keys };
+  }).filter(g => g.matchedKeys.length > 0);
+
+  function matchesFilter(key, val, pathStr) {
+    if (!filter) return true;
+    const meta = FIELD_META[key];
+    if (key.toLowerCase().includes(filter)) return true;
+    if (pathStr.toLowerCase().includes(filter)) return true;
+    if (meta && meta.label.toLowerCase().includes(filter)) return true;
+    if (val !== null && typeof val === 'object') {
+      return Object.entries(val).some(([ck, cv]) => matchesFilter(ck, cv, pathStr + '.' + ck));
+    }
+    return String(val).toLowerCase().includes(filter);
+  }
+
+  function renderTreeBranch(parentEl, key, val, pathArr, depth) {
+    const pathKey = pathArr.join('.');
+    if (!matchesFilter(key, val, pathKey)) return;
+
+    const isObj = val !== null && typeof val === 'object';
+    const isArr = Array.isArray(val);
+    const isLargeLut = key === 'customSensorAccelerations';
+    const isExpandable = isObj && !isLargeLut && (isArr ? val.length > 0 : Object.keys(val).length > 0);
+    const isExpanded = filter ? true : state.expandedNodes.has(pathKey);
+    const isSelected = state.selectedPath.join('.') === pathKey;
+    const meta = FIELD_META[key];
+
+    const row = document.createElement('div');
+    row.className = 'tree-node' + (isSelected ? ' selected' : '');
+    row.style.paddingLeft = (6 + depth * 14) + 'px';
+
+    const main = document.createElement('div');
+    main.className = 'tree-node-main';
+
+    const caret = document.createElement('span');
+    caret.className = 'caret';
+    caret.textContent = isExpandable ? (isExpanded ? '▾' : '▸') : '·';
+    caret.style.opacity = isExpandable ? '0.85' : '0.35';
+    caret.addEventListener('click', (e) => {
+      if (!isExpandable) return;
+      e.stopPropagation();
+      if (state.expandedNodes.has(pathKey)) state.expandedNodes.delete(pathKey);
+      else state.expandedNodes.add(pathKey);
+      renderLeftPane();
+    });
+
+    const lbl = document.createElement('span');
+    lbl.className = 'tree-label';
+    lbl.textContent = meta ? meta.label : key;
+    row.title = meta ? `${meta.label} (${pathKey})` : pathKey;
+
+    main.append(caret, lbl);
+
+    const right = document.createElement('div');
+    right.style.display = 'flex'; right.style.alignItems = 'center'; right.style.gap = '4px';
+    if (key === 'dynamicSensitivity') {
+      const t = document.createElement('span');
+      t.className = 'type-tag curve'; t.textContent = '曲线';
+      right.appendChild(t);
+    } else if (!meta && depth === 0) {
+      const t = document.createElement('span');
+      t.className = 'type-tag unknown'; t.textContent = '通用';
+      right.appendChild(t);
+    } else {
+      const vSpan = document.createElement('span');
+      vSpan.className = 'tree-val tabular';
+      vSpan.textContent = summarizeValue(val);
+      right.appendChild(vSpan);
+    }
+
+    row.append(main, right);
+    row.addEventListener('click', () => {
+      state.selectedPath = pathArr;
+      if (isExpandable && !state.expandedNodes.has(pathKey)) {
+        state.expandedNodes.add(pathKey);
+      }
+      renderAll();
+    });
+    parentEl.appendChild(row);
+
+    if (isExpandable && isExpanded) {
+      const entries = isArr ? val.map((v, i) => [String(i), v]) : Object.entries(val);
+      const limit = isArr && entries.length > 30 ? 30 : entries.length;
+      for (let i = 0; i < limit; i++) {
+        const [ck, cv] = entries[i];
+        renderTreeBranch(parentEl, isArr ? `[${ck}]` : ck, cv, [...pathArr, isArr ? Number(ck) : ck], depth + 1);
+      }
+      if (entries.length > limit) {
+        const more = document.createElement('div');
+        more.style.paddingLeft = (22 + (depth + 1) * 14) + 'px';
+        more.style.fontSize = '11px'; more.style.color = 'var(--text-muted)';
+        more.textContent = `… 共 ${entries.length} 项（请在主面板查看完整列表）`;
+        parentEl.appendChild(more);
+      }
+    }
+  }
+
+  groupsToRender.forEach(group => {
+    const visibleKeys = group.matchedKeys.filter(k => matchesFilter(k, prof[k], k));
+    if (visibleKeys.length === 0) return;
+    const grpEl = document.createElement('div');
+    const isCollapsed = !filter && state.collapsedGroups.has(group.id);
+    grpEl.className = 'tree-group' + (isCollapsed ? ' collapsed' : '');
+
+    const hdr = document.createElement('div');
+    hdr.className = 'tree-group-hdr';
+    const left = document.createElement('div');
+    left.className = 'tree-group-left';
+    const c = document.createElement('span'); c.className = 'caret'; c.textContent = '▾';
+    const title = document.createElement('span'); title.textContent = group.label;
+    left.append(c, title);
+    const cnt = document.createElement('span');
+    cnt.className = 'badge tabular'; cnt.textContent = visibleKeys.length;
+    hdr.append(left, cnt);
+    hdr.addEventListener('click', () => {
+      if (state.collapsedGroups.has(group.id)) state.collapsedGroups.delete(group.id);
+      else state.collapsedGroups.add(group.id);
+      renderLeftPane();
+    });
+
+    const children = document.createElement('div');
+    children.className = 'tree-children';
+    visibleKeys.forEach(k => renderTreeBranch(children, k, prof[k], [k], 0));
+
+    grpEl.append(hdr, children);
+    treeEl.appendChild(grpEl);
+  });
+}
+
+/* ============================================================
+   7. Render Center Pane (Dynamic Sensitivity Graph Editor OR Generic Structured Editor)
+   ============================================================ */
+function renderCenterPane() {
+  const pane = document.getElementById('centerPane');
+  pane.innerHTML = '';
+
+  const prof = currentProfile();
+  const path = state.selectedPath;
+  const rootKey = path[0];
+  const nodeVal = getByPath(prof, path);
+
+  // Breadcrumb bar
+  const bcRow = document.createElement('div');
+  bcRow.className = 'breadcrumb-row';
+  const bc = document.createElement('div');
+  bc.className = 'breadcrumb';
+  const parts = [prof.name || 'Profile', ...path.map(p => (FIELD_META[p]?.label || String(p)))];
+  parts.forEach((seg, i) => {
+    if (i > 0) {
+      const sep = document.createElement('span'); sep.textContent = '/'; sep.style.opacity = '0.45';
+      bc.appendChild(sep);
+    }
+    const el = document.createElement(i === parts.length - 1 ? 'strong' : 'span');
+    el.textContent = seg;
+    bc.appendChild(el);
+  });
+  const pathCode = document.createElement('span');
+  pathCode.className = 'badge mono';
+  pathCode.textContent = 'payload.' + path.join('.');
+  bcRow.append(bc, pathCode);
+  pane.appendChild(bcRow);
+
+  // Specialized graphical editor for Dynamic Sensitivity
+  if (rootKey === 'dynamicSensitivity' && prof.dynamicSensitivity) {
+    renderDynamicSensitivityEditor(pane, prof.dynamicSensitivity, originalProfile()?.dynamicSensitivity);
+    return;
+  }
+
+  // Specialized visual editor for DPI Stages
+  if (rootKey === 'dpiStages' && prof.dpiStages) {
+    renderDpiStagesEditor(pane, prof.dpiStages);
+    return;
+  }
+
+  // Universal Generic Node Editor (works for ANY Razer product / ANY JSON field!)
+  renderUniversalNodeEditor(pane, path, nodeVal);
+}
+
+/* ---------- Dynamic Sensitivity Curve Editor ---------- */
+function renderDynamicSensitivityEditor(container, ds, origDs) {
+  const modeNames = ['经典', '自然', '跳跃', '自定义'];
+
+  // Main Card
+  const card = document.createElement('div');
+  card.className = 'card';
+
+  const hdr = document.createElement('div');
+  hdr.className = 'card-header';
+  const titleWrap = document.createElement('div');
+  const h2 = document.createElement('h2');
+  h2.className = 'card-title';
+  h2.textContent = '动态灵敏度曲线编辑器';
+  const sub = document.createElement('div');
+  sub.className = 'card-subtitle';
+  sub.textContent = '鼠标拖拽控制点自动吸附至两位小数 (0.01)，支持下方表格精确键入；250 点硬件查找表实时按单调三次样条重算。';
+  titleWrap.append(h2, sub);
+
+  // Enable switch
+  const sw = document.createElement('label');
+  sw.className = 'switch';
+  const swInput = document.createElement('input');
+  swInput.type = 'checkbox'; swInput.checked = ds.state === 1;
+  swInput.addEventListener('change', () => {
+    ds.state = swInput.checked ? 1 : 0;
+    syncProfileMeta(state.activeProfileIdx);
+    renderAll();
+  });
+  const swTrack = document.createElement('span'); swTrack.className = 'switch-track';
+  const swLbl = document.createElement('span'); swLbl.textContent = ds.state === 1 ? '已开启' : '已关闭';
+  sw.append(swInput, swTrack, swLbl);
+  hdr.append(titleWrap, sw);
+  card.appendChild(hdr);
+
+  // Top single-row control bar (mode selector + template + precision + zoom)
+  const filterBar = document.createElement('div');
+  filterBar.className = 'filter-bar';
+
+  const leftControls = document.createElement('div');
+  leftControls.className = 'filter-row';
+
+  const modeSeg = document.createElement('div');
+  modeSeg.className = 'segmented';
+  modeNames.forEach((mLabel, mIdx) => {
+    const b = document.createElement('button');
+    b.className = 'seg-btn' + (ds.mode === mIdx ? ' active' : '');
+    b.textContent = mLabel;
+    b.addEventListener('click', () => {
+      ds.mode = mIdx;
+      syncProfileMeta(state.activeProfileIdx);
+      renderAll();
+    });
+    modeSeg.appendChild(b);
+  });
+
+  const tplSelect = document.createElement('select');
+  tplSelect.title = '套用官方预设模板覆盖当前自定义控制点';
+  tplSelect.innerHTML = `<option value="">套用预设模板…</option>
+    <option value="0">经典 (Classic: 0→100, 1.00→1.50)</option>
+    <option value="1">自然 (Natural: 0→100, 1.00→1.50)</option>
+    <option value="2">跳跃 (Jump: 0→100, 1.00→1.50)</option>`;
+  tplSelect.addEventListener('change', () => {
+    if (tplSelect.value === '') return;
+    const tid = Number(tplSelect.value);
+    ds.mode = 3;
+    ds.templateId = tid;
+    ds.points = structuredClone(PRESET_TEMPLATES[tid].points);
+    ds.customSensorAccelerations = computeLut250(ds.points);
+    state.selectedPointIdx = 1;
+    state.xMaxOverride = null; state.yMaxOverride = null;
+    syncProfileMeta(state.activeProfileIdx);
+    showToast(`已套用「${PRESET_TEMPLATES[tid].name}」模板并重算 250 点查找表`);
+    renderAll();
+  });
+
+  const btnClean = document.createElement('button');
+  btnClean.className = 'btn sm';
+  btnClean.textContent = '一键规整为两位小数';
+  btnClean.title = '将文件中官方驱动拖拽产生的长浮点数（如 17.846534…）一次性精确化为两位小数';
+  btnClean.addEventListener('click', () => {
+    ds.points = ds.points.map((pt, idx) => ({
+      x: idx === 0 ? 0 : round2(pt.x),
+      y: round2(pt.y)
+    }));
+    ds.customSensorAccelerations = computeLut250(ds.points);
+    syncProfileMeta(state.activeProfileIdx);
+    showToast('全部控制点已规整至 0.01 精度并重算 250 点 LUT');
+    renderAll();
+  });
+
+  leftControls.append(modeSeg, tplSelect, btnClean);
+
+  const rightControls = document.createElement('div');
+  rightControls.className = 'filter-row';
+
+  const cmpLbl = document.createElement('label');
+  cmpLbl.style.cssText = 'display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text-secondary);cursor:pointer;';
+  const cmpChk = document.createElement('input');
+  cmpChk.type = 'checkbox'; cmpChk.checked = state.showOriginalCurve;
+  cmpChk.addEventListener('change', () => { state.showOriginalCurve = cmpChk.checked; renderCenterPane(); });
+  cmpLbl.append(cmpChk, document.createTextNode('显示原文件曲线对比'));
+
+  const btnAddPt = document.createElement('button');
+  btnAddPt.className = 'btn sm';
+  btnAddPt.textContent = '+ 添加控制点';
+  btnAddPt.disabled = ds.mode !== 3 || ds.points.length >= 8;
+  btnAddPt.addEventListener('click', () => {
+    if (ds.points.length >= 8) return;
+    // Insert at largest X gap
+    let bestIdx = ds.points.length, bestGap = 0;
+    for (let i = 1; i < ds.points.length; i++) {
+      const gap = ds.points[i].x - ds.points[i - 1].x;
+      if (gap > bestGap) { bestGap = gap; bestIdx = i; }
+    }
+    const prev = ds.points[bestIdx - 1];
+    const next = ds.points[bestIdx];
+    const nx = round2((prev.x + next.x) / 2);
+    const ny = round2((prev.y + next.y) / 2);
+    ds.points.splice(bestIdx, 0, { x: nx, y: ny });
+    state.selectedPointIdx = bestIdx;
+    ds.customSensorAccelerations = computeLut250(ds.points);
+    syncProfileMeta(state.activeProfileIdx);
+    renderAll();
+  });
+
+  rightControls.append(cmpLbl, btnAddPt);
+  filterBar.append(leftControls, rightControls);
+  card.appendChild(filterBar);
+
+  // Determine plotted points (if preset mode 0/1/2 selected, show firmware preset preview read-only)
+  const isCustom = ds.mode === 3;
+  const activePts = isCustom ? ds.points : PRESET_TEMPLATES[ds.mode].points;
+  const origPts = origDs?.points || activePts;
+
+  // Legend (2 series when comparison is shown)
+  const legend = document.createElement('div');
+  legend.className = 'chart-legend';
+  const legendItems = document.createElement('div');
+  legendItems.className = 'legend-items';
+  const item1 = document.createElement('span');
+  item1.className = 'legend-item';
+  item1.innerHTML = `<span class="legend-line" style="background:var(--series-1)"></span><span>${isCustom ? '当前编辑曲线 (Custom)' : `固件预设：${PRESET_TEMPLATES[ds.mode].name}`}</span>`;
+  legendItems.appendChild(item1);
+  if (state.showOriginalCurve && isCustom) {
+    const item2 = document.createElement('span');
+    item2.className = 'legend-item';
+    item2.innerHTML = `<span class="legend-line dashed"></span><span>导入原文件曲线（参考）</span>`;
+    legendItems.appendChild(item2);
+  }
+  const zoomRow = document.createElement('div');
+  zoomRow.className = 'filter-row';
+  const autoMaxX = Math.max(105, Math.ceil(Math.max(...activePts.map(p => p.x), ...origPts.map(p => p.x)) / 35) * 35);
+  const autoMaxY = Math.max(1.5, Math.ceil(Math.max(...activePts.map(p => p.y), ...origPts.map(p => p.y)) * 2) / 2);
+  const xMax = state.xMaxOverride || autoMaxX;
+  const yMax = state.yMaxOverride || autoMaxY;
+
+  const zoomInfo = document.createElement('span');
+  zoomInfo.className = 'tabular';
+  zoomInfo.style.fontSize = '11.5px';
+  zoomInfo.textContent = `视口范围：X 0–${xMax} · Y 0–${yMax.toFixed(1)}×`;
+
+  const btnXMinus = document.createElement('button'); btnXMinus.className = 'btn sm'; btnXMinus.textContent = 'X−';
+  const btnXPlus = document.createElement('button'); btnXPlus.className = 'btn sm'; btnXPlus.textContent = 'X+';
+  const btnYMinus = document.createElement('button'); btnYMinus.className = 'btn sm'; btnYMinus.textContent = 'Y−';
+  const btnYPlus = document.createElement('button'); btnYPlus.className = 'btn sm'; btnYPlus.textContent = 'Y+';
+  btnXMinus.title = '缩小 X 轴上限'; btnXPlus.title = '扩大 X 轴上限（最高 350）';
+  btnYMinus.title = '缩小 Y 轴上限'; btnYPlus.title = '扩大 Y 轴上限（最高 5.0）';
+  btnXMinus.onclick = () => { state.xMaxOverride = Math.max(70, xMax - 35); renderCenterPane(); };
+  btnXPlus.onclick  = () => { state.xMaxOverride = Math.min(350, xMax + 35); renderCenterPane(); };
+  btnYMinus.onclick = () => { state.yMaxOverride = Math.max(1.5, round2(yMax - 0.5)); renderCenterPane(); };
+  btnYPlus.onclick  = () => { state.yMaxOverride = Math.min(5.0, round2(yMax + 0.5)); renderCenterPane(); };
+
+  zoomRow.append(zoomInfo, btnXMinus, btnXPlus, btnYMinus, btnYPlus);
+  legend.append(legendItems, zoomRow);
+  card.appendChild(legend);
+
+  // Interactive SVG Chart
+  const chartWrap = document.createElement('div');
+  chartWrap.className = 'chart-wrap';
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const W = 720, H = 320;
+  const pad = { l: 54, r: 28, t: 28, b: 42 };
+  const plotW = W - pad.l - pad.r;
+  const plotH = H - pad.t - pad.b;
+
+  const toPxX = (x) => pad.l + (x / xMax) * plotW;
+  const toPxY = (y) => pad.t + plotH - (y / yMax) * plotH;
+  const fromPxX = (px) => ((px - pad.l) / plotW) * xMax;
+  const fromPxY = (py) => ((pad.t + plotH - py) / plotH) * yMax;
+
+  const svg = document.createElementNS(svgNS, 'svg');
+  svg.setAttribute('class', 'curve-svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+
+  function el(tag, attrs, text) {
+    const n = document.createElementNS(svgNS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, String(v));
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+
+  // Hairline solid gridlines with clean round tick steps
+  const yStep = yMax <= 1.5 ? 0.25 : (yMax <= 3.5 ? 0.5 : 1.0);
+  for (let val = 0; val <= yMax + 1e-9; val += yStep) {
+    const v = Math.min(yMax, val);
+    const py = toPxY(v);
+    svg.appendChild(el('line', {
+      x1: pad.l, x2: W - pad.r, y1: py, y2: py,
+      stroke: v === 0 ? 'var(--axis-line)' : 'var(--grid-line)',
+      'stroke-width': 1
+    }));
+    svg.appendChild(el('text', {
+      x: pad.l - 8, y: py + 4,
+      'text-anchor': 'end', fill: 'var(--text-secondary)',
+      'font-size': 11, style: 'font-variant-numeric:tabular-nums'
+    }, v.toFixed(2)));
+  }
+
+  const xStep = xMax <= 105 ? 15 : (xMax <= 210 ? 30 : (xMax <= 280 ? 40 : 50));
+  for (let val = 0; val <= xMax; val += xStep) {
+    const px = toPxX(val);
+    svg.appendChild(el('line', {
+      x1: px, x2: px, y1: pad.t, y2: pad.t + plotH,
+      stroke: val === 0 ? 'var(--axis-line)' : 'var(--grid-line)',
+      'stroke-width': 1
+    }));
+    svg.appendChild(el('text', {
+      x: px, y: pad.t + plotH + 17,
+      'text-anchor': 'middle', fill: 'var(--text-secondary)',
+      'font-size': 11, style: 'font-variant-numeric:tabular-nums'
+    }, String(val)));
+  }
+
+  // 250 counts/ms hardware LUT boundary indicator if xMax > 250
+  if (xMax > 250) {
+    const px250 = toPxX(250);
+    svg.appendChild(el('line', {
+      x1: px250, x2: px250, y1: pad.t, y2: pad.t + plotH,
+      stroke: 'var(--status-warn)', 'stroke-width': 1, 'stroke-dasharray': '4 3', opacity: 0.7
+    }));
+    svg.appendChild(el('text', {
+      x: px250 - 6, y: pad.t + plotH - 8,
+      'text-anchor': 'end', fill: 'var(--text-secondary)', 'font-size': 10.5
+    }, '硬件 LUT 采样上限 250'));
+  }
+
+  // Axis titles
+  svg.appendChild(el('text', {
+    x: pad.l + plotW / 2, y: H - 5,
+    'text-anchor': 'middle', fill: 'var(--text-secondary)', 'font-size': 11.5
+  }, '输入速度 (counts / ms)'));
+  svg.appendChild(el('text', {
+    x: 14, y: pad.t + plotH / 2,
+    transform: `rotate(-90 14 ${pad.t + plotH / 2})`,
+    'text-anchor': 'middle', fill: 'var(--text-secondary)', 'font-size': 11.5
+  }, '输出 / 输入比率 (×)'));
+
+  // Build smooth path string
+  function splinePath(pts) {
+    const fn = buildMonotoneSpline(pts);
+    const steps = 280;
+    const cmds = [];
+    for (let i = 0; i <= steps; i++) {
+      const x = (xMax * i) / steps;
+      const y = Math.max(0, Math.min(yMax, fn(x)));
+      cmds.push((i === 0 ? 'M' : 'L') + toPxX(x).toFixed(2) + ',' + toPxY(y).toFixed(2));
+    }
+    return cmds.join(' ');
+  }
+
+  // Area wash under active curve (~10% opacity per dataviz spec)
+  const activePathD = splinePath(activePts);
+  const areaD = activePathD + ` L${toPxX(xMax).toFixed(2)},${toPxY(0).toFixed(2)} L${toPxX(0).toFixed(2)},${toPxY(0).toFixed(2)} Z`;
+  svg.appendChild(el('path', { d: areaD, fill: 'var(--series-1)', opacity: 0.09 }));
+
+  // Reference original curve (dashed series-2)
+  if (state.showOriginalCurve && isCustom) {
+    svg.appendChild(el('path', {
+      d: splinePath(origPts),
+      fill: 'none', stroke: 'var(--series-2)',
+      'stroke-width': 1.75, 'stroke-dasharray': '5 4',
+      'stroke-linecap': 'round', opacity: 0.85
+    }));
+  }
+
+  // Primary spline line (2px, round join/cap)
+  const mainLine = el('path', {
+    d: activePathD,
+    fill: 'none', stroke: 'var(--series-1)',
+    'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
+  });
+  svg.appendChild(mainLine);
+
+  // Crosshair group (interactive hover layer)
+  const crosshairLine = el('line', {
+    x1: pad.l, x2: pad.l, y1: pad.t, y2: pad.t + plotH,
+    stroke: 'var(--text-secondary)', 'stroke-width': 1, opacity: 0.45, style: 'display:none;pointer-events:none'
+  });
+  const crosshairDot = el('circle', {
+    cx: pad.l, cy: pad.t, r: 4,
+    fill: 'var(--series-1)', stroke: 'var(--bg-surface)', 'stroke-width': 2,
+    style: 'display:none;pointer-events:none'
+  });
+  svg.append(crosshairLine, crosshairDot);
+
+  // Control points (marker >= 8px diameter + 2px surface ring + 24px transparent hit target)
+  const ptsGroup = el('g', {});
+  activePts.forEach((pt, idx) => {
+    const cx = toPxX(pt.x);
+    const cy = toPxY(pt.y);
+    const isSel = isCustom && idx === state.selectedPointIdx;
+    const g = el('g', { style: isCustom ? 'cursor:grab' : 'cursor:default' });
+
+    // Transparent >= 24px hit area
+    const hit = el('circle', { cx, cy, r: 14, fill: 'transparent' });
+    // Surface ring + marker
+    const dot = el('circle', {
+      cx, cy, r: isSel ? 6.5 : 5,
+      fill: isSel ? 'var(--series-1)' : 'var(--bg-surface)',
+      stroke: isSel ? 'var(--bg-surface)' : 'var(--series-1)',
+      'stroke-width': isSel ? 2.5 : 2.2
+    });
+    // Outer ring on selected point for crisp visibility
+    if (isSel) {
+      g.appendChild(el('circle', {
+        cx, cy, r: 9.5, fill: 'none',
+        stroke: 'var(--series-1)', 'stroke-width': 1.5, opacity: 0.55
+      }));
+    }
+    g.append(dot, hit);
+
+    // Selective direct label: only selected point + endpoint (placed cleanly above without intersecting the rising curve)
+    if (isSel || idx === activePts.length - 1) {
+      const labelTxt = `(${round2(pt.x).toFixed(2)}, ${round2(pt.y).toFixed(2)})`;
+      const anchor = cx > W - pad.r - 85 ? 'end' : (cx < pad.l + 65 ? 'start' : 'middle');
+      const lx = anchor === 'end' ? cx - 6 : (anchor === 'start' ? cx + 6 : cx);
+      const ly = Math.max(14, cy - 13);
+      g.appendChild(el('text', {
+        x: lx, y: ly, 'text-anchor': anchor,
+        fill: 'var(--text-primary)', 'font-size': 11,
+        'font-weight': isSel ? '650' : '500',
+        style: 'font-variant-numeric:tabular-nums;pointer-events:none'
+      }, labelTxt));
+    }
+
+    if (isCustom) {
+      g.addEventListener('pointerdown', (ev) => {
+        ev.stopPropagation();
+        state.selectedPointIdx = idx;
+        state.draggingPt = idx;
+        svg.setPointerCapture(ev.pointerId);
+        renderCenterPane();
+      });
+    }
+    ptsGroup.appendChild(g);
+  });
+  svg.appendChild(ptsGroup);
+
+  // Tooltip element
+  const tooltip = document.createElement('div');
+  tooltip.className = 'chart-tooltip';
+  chartWrap.append(svg, tooltip);
+
+  const evalActive = buildMonotoneSpline(activePts);
+  const evalOrig = buildMonotoneSpline(origPts);
+
+  function svgCoords(ev) {
+    const rect = svg.getBoundingClientRect();
+    return {
+      px: ((ev.clientX - rect.left) / rect.width) * W,
+      py: ((ev.clientY - rect.top) / rect.height) * H,
+      localX: ev.clientX - rect.left,
+      localY: ev.clientY - rect.top,
+      rectW: rect.width
+    };
+  }
+
+  svg.addEventListener('pointermove', (ev) => {
+    const { px, py, localX, localY, rectW } = svgCoords(ev);
+
+    // Active drag handling: clamp + strictly snap to 2 decimals (0.01)
+    if (state.draggingPt !== null && isCustom) {
+      const i = state.draggingPt;
+      let nx = round2(fromPxX(px));
+      let ny = round2(Math.max(0.1, Math.min(5.0, fromPxY(py))));
+      if (i === 0) {
+        nx = 0;
+      } else {
+        const minX = round2(ds.points[i - 1].x + 0.5);
+        const maxX = i < ds.points.length - 1 ? round2(ds.points[i + 1].x - 0.5) : 350;
+        nx = Math.max(minX, Math.min(maxX, nx));
+      }
+      ds.points[i] = { x: nx, y: ny };
+      ds.customSensorAccelerations = computeLut250(ds.points);
+      syncProfileMeta(state.activeProfileIdx);
+      renderAll();
+      return;
+    }
+
+    // Hover crosshair & multi-series tooltip
+    if (px < pad.l || px > W - pad.r || py < pad.t || py > pad.t + plotH) {
+      crosshairLine.style.display = 'none';
+      crosshairDot.style.display = 'none';
+      tooltip.style.display = 'none';
+      return;
+    }
+    const speedX = Math.max(0, Math.min(xMax, fromPxX(px)));
+    const curY = evalActive(speedX);
+    const cpx = toPxX(speedX), cpy = toPxY(Math.min(yMax, curY));
+    crosshairLine.setAttribute('x1', cpx); crosshairLine.setAttribute('x2', cpx);
+    crosshairLine.style.display = '';
+    crosshairDot.setAttribute('cx', cpx); crosshairDot.setAttribute('cy', cpy);
+    crosshairDot.style.display = '';
+
+    const lutIdx = Math.max(1, Math.min(250, Math.round(speedX)));
+    const lutVal = ds.customSensorAccelerations?.[lutIdx - 1];
+
+    tooltip.innerHTML = '';
+    const head = document.createElement('div');
+    head.className = 'tt-head';
+    head.textContent = `输入速度 ${speedX.toFixed(1)} counts/ms`;
+    tooltip.appendChild(head);
+
+    const addRow = (color, label, valText, dashed) => {
+      const r = document.createElement('div'); r.className = 'tt-row';
+      const k = document.createElement('span'); k.className = 'tt-key';
+      const sw = document.createElement('span');
+      sw.className = 'legend-line' + (dashed ? ' dashed' : '');
+      if (!dashed) sw.style.background = color;
+      const lt = document.createElement('span'); lt.textContent = label;
+      k.append(sw, lt);
+      const v = document.createElement('span'); v.className = 'tt-val'; v.textContent = valText;
+      r.append(k, v);
+      tooltip.appendChild(r);
+    };
+    addRow('var(--series-1)', '当前曲线', `${curY.toFixed(3)}×`, false);
+    if (state.showOriginalCurve && isCustom) {
+      addRow('var(--series-2)', '原文件曲线', `${evalOrig(speedX).toFixed(3)}×`, true);
+    }
+    if (lutVal !== undefined && isCustom) {
+      addRow('var(--text-muted)', `LUT[${lutIdx}]`, `${lutVal.toFixed(4)}×`, false);
+    }
+
+    tooltip.style.display = 'block';
+    const leftPos = localX + 14 + 180 > rectW ? Math.max(8, localX - 184) : localX + 14;
+    tooltip.style.left = leftPos + 'px';
+    tooltip.style.top = Math.max(8, localY - 24) + 'px';
+  });
+
+  svg.addEventListener('pointerup', (ev) => {
+    if (state.draggingPt !== null) {
+      state.draggingPt = null;
+      try { svg.releasePointerCapture(ev.pointerId); } catch {}
+    }
+  });
+  svg.addEventListener('pointerleave', () => {
+    if (state.draggingPt === null) {
+      crosshairLine.style.display = 'none';
+      crosshairDot.style.display = 'none';
+      tooltip.style.display = 'none';
+    }
+  });
+
+  card.appendChild(chartWrap);
+
+  const foot = document.createElement('div');
+  foot.className = 'chart-foot';
+  foot.innerHTML = isCustom
+    ? `<span>提示：在画布上<strong>直接拖动控制点</strong>（步进 0.01），或在下方表格<strong>手动精确输入坐标</strong>。末点之后曲线自动保持水平平台。</span><span>控制点数量：<strong>${ds.points.length} / 8</strong></span>`
+    : `<span>当前为固件内置预设（<strong>${PRESET_TEMPLATES[ds.mode].name}</strong>），曲线仅作预览；切换到「自定义」可自由编辑。</span><span>模式值 mode = ${ds.mode}</span>`;
+  card.appendChild(foot);
+  container.appendChild(card);
+
+  // Control Points Precision Table Card (manual input + 2-decimal display vs raw float)
+  const tblCard = document.createElement('div');
+  tblCard.className = 'card';
+  const thdr = document.createElement('div');
+  thdr.className = 'card-header';
+  thdr.style.marginBottom = '8px';
+  const thTitle = document.createElement('div');
+  thTitle.innerHTML = `<div class="card-title" style="font-size:13.5px;">控制点精确数值表（两位小数显示与手动输入）</div>
+    <div class="card-subtitle">读取原文件时保留精确计算，编辑/拖动均收敛到两位小数，消除雷云 4 拖拽带来的像素浮点误差。</div>`;
+  thdr.appendChild(thTitle);
+  tblCard.appendChild(thdr);
+
+  const table = document.createElement('table');
+  table.className = 'points-table';
+  table.innerHTML = `<thead><tr>
+    <th style="width:76px;white-space:nowrap;">点位</th>
+    <th>输入速度 X (counts/ms)</th>
+    <th>输出/输入比率 Y (×)</th>
+    <th>当前存储数值精度</th>
+    <th style="width:76px;text-align:right;">操作</th>
+  </tr></thead>`;
+  const tbody = document.createElement('tbody');
+
+  activePts.forEach((pt, idx) => {
+    const tr = document.createElement('tr');
+    if (isCustom && idx === state.selectedPointIdx) tr.className = 'selected-row';
+    tr.addEventListener('click', () => {
+      if (!isCustom) return;
+      state.selectedPointIdx = idx;
+      renderCenterPane();
+    });
+
+    const tdIdx = document.createElement('td');
+    tdIdx.className = 'tabular';
+    tdIdx.style.whiteSpace = 'nowrap';
+    tdIdx.innerHTML = `<strong>P${idx}</strong>${idx === 0 ? ' <span class="badge">起点</span>' : ''}`;
+
+    // X input (2 decimals)
+    const tdX = document.createElement('td');
+    const inX = document.createElement('input');
+    inX.type = 'number'; inX.step = '0.01'; inX.className = 'num-input';
+    inX.value = round2(pt.x).toFixed(2);
+    inX.disabled = !isCustom || idx === 0;
+    inX.addEventListener('change', () => {
+      let val = parseFloat(inX.value);
+      if (!Number.isFinite(val)) { inX.value = round2(pt.x).toFixed(2); return; }
+      val = round2(val);
+      const minX = round2(ds.points[idx - 1].x + 0.01);
+      const maxX = idx < ds.points.length - 1 ? round2(ds.points[idx + 1].x - 0.01) : 350;
+      val = Math.max(minX, Math.min(maxX, val));
+      ds.points[idx] = { x: val, y: round2(pt.y) };
+      ds.customSensorAccelerations = computeLut250(ds.points);
+      syncProfileMeta(state.activeProfileIdx);
+      renderAll();
+    });
+    tdX.appendChild(inX);
+
+    // Y input (2 decimals)
+    const tdY = document.createElement('td');
+    const inY = document.createElement('input');
+    inY.type = 'number'; inY.step = '0.01'; inY.min = '0.10'; inY.max = '5.00';
+    inY.className = 'num-input';
+    inY.value = round2(pt.y).toFixed(2);
+    inY.disabled = !isCustom;
+    inY.addEventListener('change', () => {
+      let val = parseFloat(inY.value);
+      if (!Number.isFinite(val)) { inY.value = round2(pt.y).toFixed(2); return; }
+      val = round2(Math.max(0.1, Math.min(5.0, val)));
+      ds.points[idx] = { x: idx === 0 ? 0 : round2(pt.x), y: val };
+      ds.customSensorAccelerations = computeLut250(ds.points);
+      syncProfileMeta(state.activeProfileIdx);
+      renderAll();
+    });
+    tdY.appendChild(inY);
+
+    // Raw float comparison column
+    const tdRaw = document.createElement('td');
+    const hasNoise = Math.abs(pt.x - round2(pt.x)) > 1e-6 || Math.abs(pt.y - round2(pt.y)) > 1e-6;
+    tdRaw.innerHTML = hasNoise
+      ? `<span class="raw-float-note">(${pt.x.toFixed(6)}, ${pt.y.toFixed(6)})</span> <span class="badge warn">含拖拽小数</span>`
+      : `<span class="raw-float-note">(${pt.x}, ${pt.y})</span> <span class="badge ok">精确</span>`;
+
+    // Delete action
+    const tdAct = document.createElement('td');
+    tdAct.style.textAlign = 'right';
+    const delBtn = document.createElement('button');
+    delBtn.className = 'btn sm danger';
+    delBtn.textContent = '删除';
+    delBtn.disabled = !isCustom || idx === 0 || ds.points.length <= 2;
+    delBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      ds.points.splice(idx, 1);
+      state.selectedPointIdx = Math.min(state.selectedPointIdx, ds.points.length - 1);
+      ds.customSensorAccelerations = computeLut250(ds.points);
+      syncProfileMeta(state.activeProfileIdx);
+      renderAll();
+    });
+    tdAct.appendChild(delBtn);
+
+    tr.append(tdIdx, tdX, tdY, tdRaw, tdAct);
+    tbody.appendChild(tr);
+  });
+
+  table.appendChild(tbody);
+  tblCard.appendChild(table);
+  container.appendChild(tblCard);
+}
+
+/* ---------- DPI Stages Structured Editor ---------- */
+function renderDpiStagesEditor(container, dpiStages) {
+  const card = document.createElement('div');
+  card.className = 'card';
+  const hdr = document.createElement('div');
+  hdr.className = 'card-header';
+  hdr.innerHTML = `<div><h2 class="card-title">DPI 阶段表 (dpiStages)</h2><div class="card-subtitle">管理最多 5 档鼠标 DPI、当前激活档位与独立 X/Y 轴配置</div></div>`;
+
+  const sw = document.createElement('label'); sw.className = 'switch';
+  const chk = document.createElement('input'); chk.type = 'checkbox'; chk.checked = !!dpiStages.enable;
+  chk.onchange = () => { dpiStages.enable = chk.checked; syncProfileMeta(state.activeProfileIdx); renderAll(); };
+  sw.append(chk, Object.assign(document.createElement('span'), { className: 'switch-track' }), document.createTextNode(dpiStages.enable ? '多档切换已启用' : '多档切换已禁用'));
+  hdr.appendChild(sw);
+  card.appendChild(hdr);
+
+  const table = document.createElement('table');
+  table.className = 'points-table';
+  table.innerHTML = `<thead><tr><th>档位</th><th>当前激活</th><th>显示</th><th>X 轴 DPI</th><th>Y 轴 DPI</th><th>独立 X/Y</th></tr></thead>`;
+  const tbody = document.createElement('tbody');
+  (dpiStages.stages || []).forEach((st, i) => {
+    const tr = document.createElement('tr');
+    if (dpiStages.active === i + 1) tr.className = 'selected-row';
+    const td1 = document.createElement('td'); td1.innerHTML = `<strong>档位 ${i + 1}</strong>`;
+    const tdAct = document.createElement('td');
+    const rad = document.createElement('input'); rad.type = 'radio'; rad.name = 'dpiActive'; rad.checked = dpiStages.active === i + 1;
+    rad.onchange = () => { dpiStages.active = i + 1; syncProfileMeta(state.activeProfileIdx); renderAll(); };
+    tdAct.appendChild(rad);
+
+    const tdVis = document.createElement('td');
+    const vis = document.createElement('input'); vis.type = 'checkbox'; vis.checked = !!st.visible;
+    vis.onchange = () => {
+      st.visible = vis.checked;
+      dpiStages.count = dpiStages.stages.filter(s => s.visible).length;
+      syncProfileMeta(state.activeProfileIdx); renderAll();
+    };
+    tdVis.appendChild(vis);
+
+    const tdX = document.createElement('td');
+    const ix = document.createElement('input'); ix.type = 'number'; ix.step = '50'; ix.min = '100'; ix.max = '35000'; ix.className = 'num-input'; ix.value = st.x;
+    ix.onchange = () => {
+      st.x = Math.max(100, Math.round(Number(ix.value) || 800));
+      if (!st.independent) st.y = st.x;
+      syncProfileMeta(state.activeProfileIdx); renderAll();
+    };
+    tdX.appendChild(ix);
+
+    const tdY = document.createElement('td');
+    const iy = document.createElement('input'); iy.type = 'number'; iy.step = '50'; iy.min = '100'; iy.max = '35000'; iy.className = 'num-input'; iy.value = st.y; iy.disabled = !st.independent;
+    iy.onchange = () => { st.y = Math.max(100, Math.round(Number(iy.value) || 800)); syncProfileMeta(state.activeProfileIdx); renderAll(); };
+    tdY.appendChild(iy);
+
+    const tdInd = document.createElement('td');
+    const ind = document.createElement('input'); ind.type = 'checkbox'; ind.checked = !!st.independent;
+    ind.onchange = () => { st.independent = ind.checked; if (!st.independent) st.y = st.x; syncProfileMeta(state.activeProfileIdx); renderAll(); };
+    tdInd.appendChild(ind);
+
+    tr.append(td1, tdAct, tdVis, tdX, tdY, tdInd);
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  card.appendChild(table);
+  container.appendChild(card);
+}
+
+/* ---------- Universal Generic JSON Node Editor (Any Device / Any Field) ---------- */
+function renderUniversalNodeEditor(container, path, value) {
+  const key = String(path[path.length - 1]);
+  const meta = FIELD_META[key];
+
+  const card = document.createElement('div');
+  card.className = 'card';
+
+  const hdr = document.createElement('div');
+  hdr.className = 'card-header';
+  const titleDiv = document.createElement('div');
+  const h2 = document.createElement('h2'); h2.className = 'card-title';
+  h2.textContent = meta ? meta.label : `通用配置节点：${key}`;
+  const sub = document.createElement('div'); sub.className = 'card-subtitle';
+  sub.textContent = meta ? meta.desc : '未预置专用界面的设备字段，通过通用类型解析器自动生成可编辑表单（保持原始数据结构不变）。';
+  titleDiv.append(h2, sub);
+
+  const badge = document.createElement('span');
+  badge.className = 'badge ' + (meta ? 'cat' : 'warn');
+  badge.textContent = meta ? '已识别驱动配置' : '通用自动解析';
+  hdr.append(titleDiv, badge);
+  card.appendChild(hdr);
+
+  // Primitive editor
+  if (value === null || typeof value !== 'object') {
+    const grid = document.createElement('div');
+    grid.className = 'form-grid';
+    grid.appendChild(buildPrimitiveField(key, value, path));
+    card.appendChild(grid);
+    container.appendChild(card);
+    return;
+  }
+
+  // Array editor
+  if (Array.isArray(value)) {
+    if (value.length === 0) {
+      const empty = document.createElement('div');
+      empty.style.color = 'var(--text-secondary)';
+      empty.textContent = '空数组 []（当前无配置条目）';
+      card.appendChild(empty);
+      container.appendChild(card);
+      return;
+    }
+    const table = document.createElement('table');
+    table.className = 'points-table';
+    const isPrimitiveArr = value.every(v => v === null || typeof v !== 'object');
+    if (isPrimitiveArr) {
+      table.innerHTML = `<thead><tr><th style="width:64px;">索引</th><th>值</th></tr></thead>`;
+      const tb = document.createElement('tbody');
+      value.forEach((v, i) => {
+        const tr = document.createElement('tr');
+        const td0 = document.createElement('td'); td0.className = 'tabular'; td0.textContent = `[${i}]`;
+        const td1 = document.createElement('td');
+        td1.appendChild(buildInlineInput(v, [...path, i]));
+        tr.append(td0, td1); tb.appendChild(tr);
+      });
+      table.appendChild(tb);
+    } else {
+      table.innerHTML = `<thead><tr><th style="width:54px;">索引</th><th>摘要（点击进入子树编辑）</th><th style="width:88px;text-align:right;">操作</th></tr></thead>`;
+      const tb = document.createElement('tbody');
+      value.forEach((v, i) => {
+        const tr = document.createElement('tr');
+        const td0 = document.createElement('td'); td0.className = 'tabular'; td0.textContent = `[${i}]`;
+        const td1 = document.createElement('td'); td1.className = 'mono'; td1.style.fontSize = '11.5px';
+        const preview = JSON.stringify(v);
+        td1.textContent = preview.length > 96 ? preview.slice(0, 96) + '…' : preview;
+        const td2 = document.createElement('td'); td2.style.textAlign = 'right';
+        const btn = document.createElement('button'); btn.className = 'btn sm'; btn.textContent = '编辑详情';
+        btn.onclick = () => {
+          state.selectedPath = [...path, i];
+          state.expandedNodes.add(path.join('.'));
+          renderAll();
+        };
+        td2.appendChild(btn);
+        tr.append(td0, td1, td2); tb.appendChild(tr);
+      });
+      table.appendChild(tb);
+    }
+    card.appendChild(table);
+    container.appendChild(card);
+    return;
+  }
+
+  // Object editor: split primitive fields (inline editable) and nested object/array children (drill-down)
+  const entries = Object.entries(value);
+  if (entries.length === 0) {
+    const empty = document.createElement('div');
+    empty.style.color = 'var(--text-secondary)';
+    empty.textContent = '空对象 {}';
+    card.appendChild(empty);
+    container.appendChild(card);
+    return;
+  }
+
+  const prims = entries.filter(([, v]) => v === null || typeof v !== 'object');
+  const nested = entries.filter(([, v]) => v !== null && typeof v === 'object');
+
+  if (prims.length > 0) {
+    const grid = document.createElement('div');
+    grid.className = 'form-grid';
+    prims.forEach(([ck, cv]) => grid.appendChild(buildPrimitiveField(ck, cv, [...path, ck])));
+    card.appendChild(grid);
+  }
+
+  if (nested.length > 0) {
+    const subTitle = document.createElement('div');
+    subTitle.className = 'section-bar';
+    subTitle.style.padding = '14px 0 6px';
+    subTitle.textContent = '子对象 / 列表节点';
+    card.appendChild(subTitle);
+
+    const table = document.createElement('table');
+    table.className = 'points-table';
+    table.innerHTML = `<thead><tr><th>字段名</th><th>摘要</th><th style="width:90px;text-align:right;">操作</th></tr></thead>`;
+    const tb = document.createElement('tbody');
+    nested.forEach(([ck, cv]) => {
+      const tr = document.createElement('tr');
+      const td0 = document.createElement('td');
+      td0.innerHTML = `<strong>${FIELD_META[ck]?.label || ck}</strong> <span class="field-raw-key">${ck}</span>`;
+      const td1 = document.createElement('td'); td1.className = 'mono'; td1.style.fontSize = '11.5px'; td1.style.color = 'var(--text-secondary)';
+      const s = JSON.stringify(cv);
+      td1.textContent = s.length > 72 ? s.slice(0, 72) + '…' : s;
+      const td2 = document.createElement('td'); td2.style.textAlign = 'right';
+      const btn = document.createElement('button'); btn.className = 'btn sm'; btn.textContent = '进入编辑';
+      btn.onclick = () => {
+        state.expandedNodes.add(path.join('.'));
+        state.selectedPath = [...path, ck];
+        renderAll();
+      };
+      td2.appendChild(btn);
+      tr.append(td0, td1, td2); tb.appendChild(tr);
+    });
+    table.appendChild(tb);
+    card.appendChild(table);
+  }
+  container.appendChild(card);
+}
+
+function buildInlineInput(val, path) {
+  const key = String(path[path.length - 1]);
+  const meta = FIELD_META[key];
+
+  if (typeof val === 'boolean') {
+    const sw = document.createElement('label'); sw.className = 'switch';
+    const inp = document.createElement('input'); inp.type = 'checkbox'; inp.checked = val;
+    inp.onchange = () => {
+      setByPath(currentProfile(), path, inp.checked);
+      syncProfileMeta(state.activeProfileIdx);
+      renderAll();
+    };
+    sw.append(inp, Object.assign(document.createElement('span'), { className: 'switch-track' }), document.createTextNode(val ? '开启 (true)' : '关闭 (false)'));
+    return sw;
+  }
+  if (meta?.options) {
+    const sel = document.createElement('select');
+    meta.options.forEach(opt => {
+      const o = document.createElement('option');
+      o.value = String(opt); o.textContent = String(opt);
+      if (opt === val) o.selected = true;
+      sel.appendChild(o);
+    });
+    sel.onchange = () => {
+      const next = typeof val === 'number' ? Number(sel.value) : sel.value;
+      setByPath(currentProfile(), path, next);
+      syncProfileMeta(state.activeProfileIdx);
+      renderAll();
+    };
+    return sel;
+  }
+  if (typeof val === 'number') {
+    const inp = document.createElement('input');
+    inp.type = 'number';
+    inp.step = Number.isInteger(val) ? '1' : '0.01';
+    inp.className = 'tabular';
+    inp.value = String(val);
+    inp.onchange = () => {
+      const n = Number(inp.value);
+      if (!Number.isFinite(n)) return;
+      setByPath(currentProfile(), path, n);
+      syncProfileMeta(state.activeProfileIdx);
+      renderAll();
+    };
+    return inp;
+  }
+  if (typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val)) {
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'display:flex;align-items:center;gap:8px;';
+    const clr = document.createElement('input'); clr.type = 'color'; clr.value = val;
+    clr.style.cssText = 'width:32px;height:26px;padding:0;border:none;background:none;cursor:pointer;';
+    const txt = document.createElement('input'); txt.type = 'text'; txt.value = val; txt.className = 'mono'; txt.style.width = '100px';
+    const commit = (v) => { setByPath(currentProfile(), path, v); syncProfileMeta(state.activeProfileIdx); renderAll(); };
+    clr.onchange = () => commit(clr.value);
+    txt.onchange = () => commit(txt.value);
+    wrap.append(clr, txt);
+    return wrap;
+  }
+  const inp = document.createElement('input');
+  inp.type = 'text';
+  inp.value = val === null ? '' : String(val);
+  inp.placeholder = val === null ? 'null' : '';
+  inp.onchange = () => {
+    setByPath(currentProfile(), path, inp.value);
+    syncProfileMeta(state.activeProfileIdx);
+    renderAll();
+  };
+  return inp;
+}
+
+function buildPrimitiveField(key, val, path) {
+  const meta = FIELD_META[key];
+  const box = document.createElement('div');
+  box.className = 'field-box';
+  const top = document.createElement('div');
+  top.className = 'field-label';
+  const l = document.createElement('span'); l.textContent = meta ? meta.label : key;
+  const rk = document.createElement('span'); rk.className = 'field-raw-key'; rk.textContent = key;
+  top.append(l, rk);
+  box.appendChild(top);
+  box.appendChild(buildInlineInput(val, path));
+  if (meta?.desc) {
+    const d = document.createElement('div'); d.className = 'field-desc'; d.textContent = meta.desc;
+    box.appendChild(d);
+  }
+  return box;
+}
+
+/* ============================================================
+   8. Render Right Pane (Inspect & MD5 / 250-LUT Table / Raw JSON)
+   ============================================================ */
+function renderRightPane() {
+  const pane = document.getElementById('rightPane');
+  pane.innerHTML = '';
+
+  const prof = currentProfile();
+  const orig = originalProfile();
+  const storedHash = state.doc.profiles[state.activeProfileIdx].hash;
+  const computedHash = computeProfileHash(prof);
+  const origHash = state.originalDoc.profiles[state.activeProfileIdx].hash;
+  const dirty = isProfileDirty(state.activeProfileIdx);
+
+  if (state.rightTab === 'inspect') {
+    // Hash & Integrity card
+    const hSec = document.createElement('div');
+    hSec.className = 'hash-box';
+    hSec.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <strong>导入校验摘要 (MD5)</strong>
+        <span class="badge ${dirty ? 'warn' : 'ok'}">${dirty ? '已重算 · 可安全导入' : '与原文件一致'}</span>
+      </div>
+      <div class="kv-row"><span class="kv-k">当前 Hash</span><span class="kv-v mono">${computedHash}</span></div>
+      <div class="kv-row"><span class="kv-k">原始 Hash</span><span class="kv-v mono" style="color:var(--text-secondary)">${origHash}</span></div>
+      <div style="font-size:11px;color:var(--text-secondary);border-top:1px solid var(--border-subtle);padding-top:5px;">
+        计算公式：<span class="mono">md5(canonicalJSON(payload))</span>（递归 key 升序，无空格 UTF-8）
+      </div>
+    `;
+    pane.appendChild(hSec);
+
+    // Selected Node Details
+    const selVal = getByPath(prof, state.selectedPath);
+    const selBox = document.createElement('div');
+    selBox.className = 'hash-box';
+    const selKey = String(state.selectedPath[state.selectedPath.length - 1]);
+    selBox.innerHTML = `
+      <strong>当前选中节点</strong>
+      <div class="kv-row"><span class="kv-k">JSON 路径</span><span class="kv-v mono">${state.selectedPath.join('.')}</span></div>
+      <div class="kv-row"><span class="kv-k">数据类型</span><span class="kv-v mono">${Array.isArray(selVal) ? `Array(${selVal.length})` : (selVal === null ? 'null' : typeof selVal)}</span></div>
+      <div class="kv-row"><span class="kv-k">解释方式</span><span class="kv-v">${FIELD_META[selKey]?.widget ? '图形曲线编辑器' : (FIELD_META[selKey] ? '驱动语义表单' : '通用结构编辑')}</span></div>
+    `;
+    pane.appendChild(selBox);
+
+    // Change Summary across profiles
+    const diffBox = document.createElement('div');
+    diffBox.className = 'hash-box';
+    const changedKeys = Object.keys(prof).filter(k => stableStringify(prof[k]) !== stableStringify(orig[k]));
+    diffBox.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <strong>本 Profile 变更项</strong>
+        <span class="badge tabular">${changedKeys.length} 处</span>
+      </div>
+      ${changedKeys.length === 0
+        ? `<div style="color:var(--text-muted);font-size:11.5px;">暂无修改</div>`
+        : changedKeys.map(k => `<div class="kv-row"><span class="kv-k">${FIELD_META[k]?.label || k}</span><span class="kv-v mono" style="color:var(--status-warn)">已修改</span></div>`).join('')
+      }
+    `;
+    pane.appendChild(diffBox);
+
+    // Selected node compact JSON preview
+    const pre = document.createElement('div');
+    pre.className = 'code-block';
+    let previewObj = selVal;
+    if (selKey === 'dynamicSensitivity' && selVal?.customSensorAccelerations) {
+      previewObj = { ...selVal, customSensorAccelerations: `[250 floats: ${selVal.customSensorAccelerations[0].toFixed(6)} … ${selVal.customSensorAccelerations[249].toFixed(6)}]` };
+    }
+    pre.textContent = JSON.stringify(previewObj, null, 2);
+    pane.appendChild(pre);
+  }
+  else if (state.rightTab === 'lut') {
+    const ds = prof.dynamicSensitivity;
+    const origDs = orig?.dynamicSensitivity;
+    if (!ds || !Array.isArray(ds.customSensorAccelerations)) {
+      const msg = document.createElement('div');
+      msg.style.color = 'var(--text-secondary)';
+      msg.textContent = '当前配置文件（如键盘）不包含 dynamicSensitivity.customSensorAccelerations 250 点查找表。';
+      pane.appendChild(msg);
+      return;
+    }
+    const note = document.createElement('div');
+    note.style.cssText = 'font-size:11.5px;color:var(--text-secondary);';
+    note.textContent = '图表对应的无障碍数据表：展示速度 1–250 counts/ms 的实际硬件乘数及相对原文件的偏差。';
+    pane.appendChild(note);
+
+    const wrap = document.createElement('div');
+    wrap.className = 'lut-table-wrap';
+    const tbl = document.createElement('table');
+    tbl.className = 'lut-table';
+    tbl.innerHTML = `<thead><tr><th>速度</th><th>当前乘数</th><th>原文件</th><th>差值</th></tr></thead>`;
+    const tb = document.createElement('tbody');
+    ds.customSensorAccelerations.forEach((v, i) => {
+      const ov = origDs?.customSensorAccelerations?.[i];
+      const diff = ov !== undefined ? v - ov : 0;
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${i + 1}</td><td>${v.toFixed(4)}</td><td style="color:var(--text-secondary)">${ov !== undefined ? ov.toFixed(4) : '—'}</td><td style="color:${Math.abs(diff) > 1e-6 ? 'var(--series-2)' : 'var(--text-muted)'}">${diff >= 0 ? '+' : ''}${diff.toFixed(4)}</td>`;
+      tb.appendChild(tr);
+    });
+    tbl.appendChild(tb);
+    wrap.appendChild(tbl);
+    pane.appendChild(wrap);
+  }
+  else {
+    const note = document.createElement('div');
+    note.style.cssText = 'font-size:11.5px;color:var(--text-secondary);display:flex;justify-content:space-between;align-items:center;';
+    note.innerHTML = `<span>Base64 解码后的完整 Profile JSON</span>`;
+    const copyBtn = document.createElement('button');
+    copyBtn.className = 'btn sm'; copyBtn.textContent = '复制 JSON';
+    copyBtn.onclick = () => {
+      navigator.clipboard?.writeText(JSON.stringify(prof, null, 2));
+      showToast('已复制解码后的 Profile JSON');
+    };
+    note.appendChild(copyBtn);
+    pane.appendChild(note);
+
+    const pre = document.createElement('div');
+    pre.className = 'code-block';
+    pre.textContent = JSON.stringify(prof, null, 2);
+    pane.appendChild(pre);
+  }
+}
+
+/* ============================================================
+   9. Render Statusbar + Full Refresh
+   ============================================================ */
+function renderStatusbar() {
+  const prof = currentProfile();
+  const stored = state.doc.profiles[state.activeProfileIdx].hash;
+  const calc = computeProfileHash(prof);
+  const ok = stored === calc;
+  document.getElementById('statusHashDot').style.background = ok ? 'var(--status-good)' : 'var(--status-err)';
+  document.getElementById('statusHashText').textContent = ok
+    ? `Profile「${prof.name}」MD5 同步有效 (${calc.slice(0, 10)}…)`
+    : 'Hash 待同步';
+  const ds = prof.dynamicSensitivity;
+  document.getElementById('statusCurveInfo').textContent = ds
+    ? `动态灵敏度：${ds.state ? '开' : '关'} · 模式 ${['经典','自然','跳跃','自定义'][ds.mode] ?? ds.mode} · LUT ${ds.customSensorAccelerations?.length || 0} 点`
+    : `设备类别：${state.doc.category} · 通用树形编辑模式`;
+}
+
+function renderAll() {
+  renderLeftPane();
+  renderCenterPane();
+  renderRightPane();
+  renderStatusbar();
+}
+
+/* ============================================================
+   10. Wire Up Topbar, File Import/Export, Drag&Drop, Tabs, Theme
+   ============================================================ */
+function init() {
+  const sel = document.getElementById('sampleSelect');
+  Object.keys(SAMPLES).forEach(name => {
+    const o = document.createElement('option');
+    o.value = name; o.textContent = name;
+    sel.appendChild(o);
+  });
+  sel.addEventListener('change', () => loadDocument(sel.value, SAMPLES[sel.value]));
+
+  document.getElementById('btnOpenFile').onclick = () => document.getElementById('fileInput').click();
+  document.getElementById('fileInput').addEventListener('change', (ev) => {
+    const file = ev.target.files?.[0];
+    if (!file) return;
+    readUploadedFile(file);
+    ev.target.value = '';
+  });
+
+  document.getElementById('btnReset').onclick = () => {
+    loadDocument(state.fileName, state.originalDoc);
+    showToast('已还原全部未导出修改');
+  };
+
+  document.getElementById('btnExport').onclick = () => {
+    state.profiles.forEach((_, i) => syncProfileMeta(i));
+    const jsonOut = JSON.stringify(state.doc, null, 2);
+    const blob = new Blob([jsonOut], { type: 'application/json;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = state.fileName.replace(/\.synapse4$/i, '') + '_edited.synapse4';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    showToast(`已导出 ${a.download}（全部 Profile MD5 已重算）`);
+  };
+
+  document.getElementById('btnTheme').onclick = () => {
+    const root = document.documentElement;
+    const isDark = root.getAttribute('data-theme') !== 'light';
+    root.setAttribute('data-theme', isDark ? 'light' : 'dark');
+    document.getElementById('btnTheme').textContent = isDark ? '深色' : '浅色';
+  };
+
+  document.getElementById('treeFilter').addEventListener('input', (ev) => {
+    state.treeFilter = ev.target.value;
+    renderLeftPane();
+  });
+
+  document.getElementById('btnExpandAll').onclick = () => {
+    if (state.collapsedGroups.size > 0) {
+      state.collapsedGroups.clear();
+      document.getElementById('btnExpandAll').textContent = '折叠分组';
+    } else {
+      DRIVER_GROUPS.forEach(g => state.collapsedGroups.add(g.id));
+      document.getElementById('btnExpandAll').textContent = '全部展开';
+    }
+    renderLeftPane();
+  };
+
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.rightTab = btn.dataset.tab;
+      renderRightPane();
+    });
+  });
+
+  // Drag & Drop .synapse4 files anywhere
+  const overlay = document.getElementById('dropOverlay');
+  window.addEventListener('dragover', (e) => { e.preventDefault(); overlay.style.display = 'grid'; });
+  window.addEventListener('dragleave', (e) => { if (e.target === overlay) overlay.style.display = 'none'; });
+  window.addEventListener('drop', (e) => {
+    e.preventDefault(); overlay.style.display = 'none';
+    const file = e.dataTransfer?.files?.[0];
+    if (file) readUploadedFile(file);
+  });
+
+  // Load first sample by default
+  const first = Object.keys(SAMPLES)[0];
+  loadDocument(first, SAMPLES[first]);
+}
+
+function readUploadedFile(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(String(reader.result));
+      if (!Array.isArray(parsed.profiles)) throw new Error('缺少 profiles 数组，非有效 .synapse4 文件');
+      loadDocument(file.name, parsed);
+      showToast(`已加载 ${file.name}（${parsed.profiles.length} 个 Profile）`);
+    } catch (err) {
+      showToast('解析失败：' + err.message);
+    }
+  };
+  reader.readAsText(file, 'utf-8');
+}
+
+init();
+</script>
+</body>
+</html>
