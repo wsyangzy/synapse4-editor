@@ -5,6 +5,7 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
+!/pnpm-lock.yaml
 
 # Node / Frontend build outputs
 node_modules/

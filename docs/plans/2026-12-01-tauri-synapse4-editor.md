@@ -1,7 +1,51 @@
-# Razer Synapse 4 配置编辑器（Tauri v2 + Rust）详细开发计划
+# synapse4-editor 项目开发计划（Tauri v2 + Rust）
 
-> **文档状态**：已完成原型评审与技术选型，**本计划仅作开发蓝图保留，待确认后分阶段执行**。
+> **文档状态**：编辑器开发与 Windows 打包已完成。按用户决定跳过 Razer Synapse 4 官方客户端导入验收，由用户自行验证。
 > **适用执行流**：开工后可按任务顺序逐项 TDD 实施（每项任务独立可测试、独立可提交）。
+
+## 执行状态
+
+| 任务 | 状态 | MCP Task ID |
+| --- | --- | --- |
+| Task 1：Workspace 与核心模型 | 已完成 | `43c11177-146e-41fe-b910-a9ebe7aed821` |
+| Task 2：规范化 JSON 与 MD5 | 已完成 | `01941ee7-b23e-4642-8f67-9c7200b4adf2` |
+| Task 3：编解码与无损回写 | 已完成 | `ed14f7d2-e38b-424a-a173-3e43096a734c` |
+| Task 4：样条、LUT 与精度规整 | 已完成 | `ee50c0d7-ec0e-4aa8-bb15-1e7a277db5de` |
+| Task 5：前端工程与 Tauri 壳 | 已完成 | `ea1c01d9-b370-466f-ab6d-1243f454e5b2` |
+| Task 6：IPC 与自动备份 | 已完成 | `9fa16c47-1702-409a-b9f8-a6c9a92ec10a` |
+| Task 7：taxonomy 与通用兜底 | 已完成 | `cfc590d4-ff42-438b-94f2-297336aef600` |
+| Task 8：正交树布局 | 已完成 | `2e3cd2a2-02f1-4458-8a10-dc682946c384` |
+| Task 9：编辑器状态与撤销栈 | 已完成 | `f11a0c84-829d-494c-ad18-8770111474df` |
+| Task 10：画布与树视图组件 | 已完成 | `77a167d4-027a-4671-a5f6-fde5138a8661` |
+| Task 11：动态曲线编辑器 | 已完成 | `6321e4ca-e8b2-4bed-9528-239875ef9378` |
+| Task 12：DPI 与通用编辑抽屉 | 已完成 | `b4dfcd2e-7adf-4435-aa7e-ede144f566bf` |
+| Task 13：顶栏与悬浮弹层 | 已完成 | `e18e7771-45a1-463b-b576-d39e7e130712` |
+| Task 14：折页原始 JSON 编辑器 | 已完成 | `c855091e-54ab-4350-9606-0a6c3ad9ce2e` |
+| Task 15：桌面交互与打包验收 | 已完成（官方客户端导入由用户自行验证） | `ae156c32-5fcd-4ed0-b4d2-b5ca8aa9246b` |
+
+## 执行记录
+
+| 时间（UTC） | 操作 | 验证与结果 |
+| --- | --- | --- |
+| 2026-12-01 09:31 | 初始化本地与 MCP 任务跟踪，开始 Task 1 | MCP 已建立 15 项任务；Rust 1.98.0、Node.js v24.22.1、pnpm 12.14.0 可用 |
+| 2026-12-02 00:39 | 完成 Task 1 | cargo check 通过。使用命令级 crates.io sparse 源解决 Git 镜像等待。已重新建立 MCP 任务并同步 Task 1 完成。 |
+| 2026-12-02 00:41 | 完成 Task 2 | canonical 3 项测试通过，涵盖递归排序、UTF-8、精确 MD5 与 ECMAScript 浮点格式。MCP 已同步。 |
+| 2026-12-02 00:43 | 完成 Task 3 | 3 个文件 7/7 Profile MD5 匹配，往返结构一致，补充验证未知键与编辑后重签名。 MCP 已同步。 |
+| 2026-12-02 00:45 | 完成 Task 4 | 核心库 7 项测试通过，7/7 Profile MD5、1000/1000 LUT 位级匹配，规整后相邻 X 保持 0.01 间隔。 MCP 已同步。 |
+| 2026-12-02 00:51 | 完成 Task 5 | pnpm install、pnpm build、cargo check --workspace 通过。pnpm tauri dev 启动 Windows 主窗口，窗口句柄有效并创建 WebView2 进程。 MCP 已同步。 |
+| 2026-12-02 00:56 | 完成 Task 6 | cargo test --workspace 11 项通过，覆盖真实文件读写、原子替换与备份。浏览器回退 2 项行为测试和 pnpm build 通过。原生界面调用在集成阶段验证。 MCP 已同步。 |
+| 2026-12-02 00:58 | 完成 Task 7 | 真实设备字段分组、已知 PID 及未知设备扩展分类已实现，taxonomy 两项测试和 TypeScript 检查通过。 MCP 已同步。 |
+| 2026-12-02 00:59 | 完成 Task 8 | 树布局 2 项测试通过，验证无重叠、折叠裁剪、深度与数组上限和折线锚点。 MCP 已同步。 |
+| 2026-12-02 01:02 | 完成 Task 9 | Zustand 编辑、跨 Profile 撤销重做、还原、50 步上限与签名同步已通过测试。 MCP 已同步。 |
+| 2026-12-02 01:05 | 完成 Task 10 | 真实鼠标和键盘样本组件测试覆盖树折叠、专用曲线入口、缩放与缩略图，生产前端构建通过。浏览器手势与视觉留待集成验证。 MCP 已同步。 |
+| 2026-12-02 01:13 | 完成 Task 11 | Edge 实测 P1 手输 1.23，P2 拖拽 1.30→1.40，曲线与引用系列正确显示。前端构建通过，LUT/MD5 综合联动在弹层完成后复核。 MCP 已同步。 |
+| 2026-12-02 01:16 | 完成 Task 12 | Edge 已验证 DPI X/Y 联动、可见性和激活档位，以及通用枚举编辑。类型检查通过。 MCP 已同步。 |
+| 2026-12-02 01:19 | 完成 Task 13 | Edge 验证中文和字段名搜索、展开定位、250 行 LUT 与编辑后差值及 MD5 联动。前端构建通过。 MCP 已同步。 |
+| 2026-12-02 01:23 | 完成 Task 14 | Edge 验证折页显隐、无效 JSON 拦截、含中文扩展字段的 Base64 预览与重签名。生产前端构建通过。 MCP 已同步。 |
+| 2026-12-02 02:13 | 完成 Task 15 自动化验证与 Windows 打包 | 快捷键、文件拖放、窗口标题及脏状态关闭保护已实现并通过定向测试。`cargo test --workspace` 11 项、前端 20 项、TypeScript 检查、生产构建及 `pnpm tauri build` 均通过，生成免安装 EXE、NSIS 与 MSI。按用户决定跳过 Razer Synapse 4 官方客户端导入验收，由用户自行验证。 |
+| 2026-12-02 02:33 | 准备键盘真机验收文件 | 使用 Windows 构建程序将键盘样本的“日常”Profile 有线轮询率由 8000 Hz 改为 4000 Hz，保存为 `target/release/acceptance/keyboard-edited.synapse4`。程序显示签名匹配，备份 SHA-256 与原样本一致。官方客户端导入及设备生效仍待验证。 |
+| 2026-12-02 02:47 | 修复干净窗口关闭权限 | 复现 `window|destroy not allowed by ACL`，为主窗口增加 `core:window:allow-destroy`。重新打包 EXE、NSIS 和 MSI，前端 20 项测试通过；未连接调试器时，空窗口与已加载键盘文件的干净窗口均在关闭请求后正常退出。官方客户端真机导入仍待验证。 |
+| 2026-12-02 02:49 | 实测脏窗口关闭保护 | 在 Windows 构建程序中临时修改键盘轮询率，关闭时选择“取消”后窗口与脏标保留，再次关闭并选择“放弃修改”后进程正常退出；验收文件 SHA-256 保持不变。官方客户端及设备仍未发现。 |
 
 **Goal:** 构建一款基于 Tauri v2 + Rust 的离线桌面图形化编辑器，能够通用解析、可视化编辑并重新签名导出 Razer Synapse 4 全系列设备的 `.synapse4` 配置文件，且以“无限画布正交折线树 + 0.01 精度动态灵敏度曲线编辑器 + 顶部悬浮校验/LUT 弹层 + 右上折页原始 JSON”作为核心交互。
 
@@ -40,7 +84,7 @@
 ## 二、最终项目目录结构规划
 
 ```text
-razer-editor/
+synapse4-editor/
 ├── .gitignore
 ├── README.md
 ├── Cargo.toml                                # Cargo Workspace（包含 crates/synapse4-core 与 src-tauri）
@@ -164,7 +208,7 @@ razer-editor/
 - Create: `crates/synapse4-core/src/error.rs`
 - Create: `crates/synapse4-core/src/model.rs`
 
-- [ ] **Step 1: 创建根 `Cargo.toml`（Workspace 定义）**
+- [x] **Step 1: 创建根 `Cargo.toml`（Workspace 定义）**
 
 ```toml
 [workspace]
@@ -180,7 +224,7 @@ edition = "2024"
 license = "MIT"
 ```
 
-- [ ] **Step 2: 创建 `crates/synapse4-core/Cargo.toml`**
+- [x] **Step 2: 创建 `crates/synapse4-core/Cargo.toml`**
 
 ```toml
 [package]
@@ -198,7 +242,7 @@ thiserror = "2"
 
 > 说明：启用 `serde_json` 的 `preserve_order` 特性，确保解码后再编码时尽量保持原始键顺序，仅在计算 `hash` 时按规范排序。
 
-- [ ] **Step 3: 定义 `CoreError`（`crates/synapse4-core/src/error.rs`）与数据模型（`crates/synapse4-core/src/model.rs`）**
+- [x] **Step 3: 定义 `CoreError`（`crates/synapse4-core/src/error.rs`）与数据模型（`crates/synapse4-core/src/model.rs`）**
 
 ```rust
 // crates/synapse4-core/src/error.rs
@@ -293,7 +337,7 @@ pub struct CurvePoint {
 }
 ```
 
-- [ ] **Step 4: 验证单 crate 编译通过**
+- [x] **Step 4: 验证单 crate 编译通过**
 
 Run: `cargo check -p synapse4-core`
 Expected: 编译成功无 error（若 `src-tauri` 尚未建，可先暂不将其列入 workspace `members`，到 Task 5 再加入）。
@@ -307,7 +351,7 @@ Expected: 编译成功无 error（若 `src-tauri` 尚未建，可先暂不将其
 - Modify: `crates/synapse4-core/src/lib.rs`
 - Test: `crates/synapse4-core/src/canonical.rs`（内置单元测试）
 
-- [ ] **Step 1: 编写失败测试（验证递归排序、UTF-8 中文原样输出、整数/浮点与真实样本 MD5 一致）**
+- [x] **Step 1: 编写失败测试（验证递归排序、UTF-8 中文原样输出、整数/浮点与真实样本 MD5 一致）**
 
 ```rust
 #[cfg(test)]
@@ -337,7 +381,7 @@ mod tests {
 }
 ```
 
-- [ ] **Step 2: 实现 `stable_stringify` 与 `compute_profile_hash`**
+- [x] **Step 2: 实现 `stable_stringify` 与 `compute_profile_hash`**
 
 ```rust
 use md5::{Digest, Md5};
@@ -395,7 +439,7 @@ pub fn compute_profile_hash(profile_data: &Value) -> String {
 
 > **实现注意**：JavaScript 中整值浮点（如 `1.0`）序列化为 `1`，而 Rust `serde_json::Number::from_f64(1.0)` 会序列化为 `1.0`。编码或从前端传入 `CurvePoint` 时，须将整数值规范为 `serde_json::Number::from(i64)` 或与 JS `JSON.stringify` 保持一致，避免 hash 差异。在 `canonical.rs` 补充对应单测覆盖 `1.0` vs `1`。
 
-- [ ] **Step 3: 运行测试确认通过**
+- [x] **Step 3: 运行测试确认通过**
 
 Run: `cargo test -p synapse4-core canonical`
 Expected: `test result: ok`
@@ -409,7 +453,7 @@ Expected: `test result: ok`
 - Modify: `crates/synapse4-core/src/lib.rs`
 - Create: `crates/synapse4-core/tests/fixtures_regression.rs`
 
-- [ ] **Step 1: 编写基于 `fixtures/synapse4/` 全部 3 个文件共 7 个 Profile 的回归测试**
+- [x] **Step 1: 编写基于 `fixtures/synapse4/` 全部 3 个文件共 7 个 Profile 的回归测试**
 
 ```rust
 // crates/synapse4-core/tests/fixtures_regression.rs
@@ -453,7 +497,7 @@ fn all_real_fixture_profiles_pass_md5_verification_7_of_7() {
 }
 ```
 
-- [ ] **Step 2: 实现 `decode_synapse4_str` 与 `encode_synapse4_pretty` / `encode_synapse4_compact`**
+- [x] **Step 2: 实现 `decode_synapse4_str` 与 `encode_synapse4_pretty` / `encode_synapse4_compact`**
 
 ```rust
 // crates/synapse4-core/src/codec.rs
@@ -535,7 +579,7 @@ pub fn encode_synapse4_pretty(doc: &DecodedDocument) -> Result<String, CoreError
 }
 ```
 
-- [ ] **Step 3: 运行回归测试验证 7/7 全部通过**
+- [x] **Step 3: 运行回归测试验证 7/7 全部通过**
 
 Run: `cargo test -p synapse4-core --test fixtures_regression`
 Expected: `1 passed; 0 failed`（覆盖小鼠 2 个文件 4 个 Profile + 键盘 1 个文件 3 个 Profile）
@@ -549,7 +593,7 @@ Expected: `1 passed; 0 failed`（覆盖小鼠 2 个文件 4 个 Profile + 键盘
 - Modify: `crates/synapse4-core/src/lib.rs`
 - Modify: `crates/synapse4-core/tests/fixtures_regression.rs`
 
-- [ ] **Step 1: 在 `fixtures_regression.rs` 增加 1000/1000 采样点比特级一致性测试**
+- [x] **Step 1: 在 `fixtures_regression.rs` 增加 1000/1000 采样点比特级一致性测试**
 
 ```rust
 #[test]
@@ -590,7 +634,7 @@ fn dynamic_sensitivity_lut_matches_fixtures_bit_for_bit() {
 }
 ```
 
-- [ ] **Step 2: 实现 `crates/synapse4-core/src/spline.rs`**
+- [x] **Step 2: 实现 `crates/synapse4-core/src/spline.rs`**
 
 ```rust
 use serde::Serialize;
@@ -795,7 +839,7 @@ pub fn compute_lut_250(points: &[CurvePoint]) -> Result<Vec<f64>, CoreError> {
 }
 ```
 
-- [ ] **Step 3: 运行全部核心库测试**
+- [x] **Step 3: 运行全部核心库测试**
 
 Run: `cargo test -p synapse4-core`
 Expected: `fixtures_regression` 中 7/7 Hash + 1000/1000 采样点比特级精确通过。
@@ -820,16 +864,16 @@ Expected: `fixtures_regression` 中 7/7 Hash + 1000/1000 采样点比特级精�
 - Create: `src-tauri/src/main.rs`
 - Create: `src-tauri/src/lib.rs`
 
-- [ ] **Step 1: 配置 `package.json` 依赖与脚本**
+- [x] **Step 1: 配置 `package.json` 依赖与脚本**
   - 前端依赖：`react`, `react-dom`, `zustand`, `@tauri-apps/api`, `@tauri-apps/plugin-dialog`, `lucide-react`
   - 开发依赖：`@tauri-apps/cli`, `vite`, `@vitejs/plugin-react`, `typescript`, `vitest`, `@testing-library/react`, `jsdom`
   - 脚本：`dev`、`build`、`test`、`tauri`
-- [ ] **Step 2: 配置 `src-tauri/tauri.conf.json`**
+- [x] **Step 2: 配置 `src-tauri/tauri.conf.json`**
   - 窗口默认 `1280×820`（最小 `960×620`），居中启动，深色背景 `#0e1013` 防白屏闪烁。
   - `bundle.fileAssociations` 注册 `.synapse4` 扩展名（Windows 双击配置文件直接启动本编辑器并传入文件路径）。
-- [ ] **Step 3: 配置 `src-tauri/capabilities/default.json`**
+- [x] **Step 3: 配置 `src-tauri/capabilities/default.json`**
   - 按最小权限原则仅开启 `core:default`、`dialog:allow-open`、`dialog:allow-save`、`core:window:allow-set-title`。
-- [ ] **Step 4: 验证构建与空窗口启动**
+- [x] **Step 4: 验证构建与空窗口启动**
 
 Run: `pnpm install && cargo check --workspace`
 Expected: 前端依赖与 Rust Workspace 全部通过。
@@ -846,7 +890,7 @@ Expected: 前端依赖与 Rust Workspace 全部通过。
 - Create: `src/types/synapse4.ts`
 - Create: `src/api/tauri.ts`
 
-- [ ] **Step 1: 定义前后端一致的 IPC 契约**
+- [x] **Step 1: 定义前后端一致的 IPC 契约**
 
 | Command 名称 | 入参 | 返回值 | 职责 |
 | --- | --- | --- | --- |
@@ -859,10 +903,10 @@ Expected: 前端依赖与 Rust Workspace 全部通过。
 | `normalize_curve_points` | `points: Vec<CurvePoint>` | `NormalizedCurveResult { points, lut }` | 0.01 一键规整并返回重算后的 250 点 LUT |
 | `get_curve_presets` | 无 | `Vec<CurvePreset>` | 返回官方内置经典/自然/跳跃预设 |
 
-- [ ] **Step 2: 编写 `backup.rs` 单元测试**
+- [x] **Step 2: 编写 `backup.rs` 单元测试**
   - 验证目标文件存在时备份生成 `foo.synapse4.bak` 且内容与原文件一致；
   - 验证写入采用同目录临时文件 + `rename` 原子替换，避免保存中断损坏原配置。
-- [ ] **Step 3: 编写 `src/api/tauri.ts` 类型封装**
+- [x] **Step 3: 编写 `src/api/tauri.ts` 类型封装**
   - 检测 `window.__TAURI_INTERNALS__`，在纯浏览器 `vite dev` 调试时可无缝切换为本地样本读取（便于脱离打包快速调样式）。
 
 ---
@@ -877,11 +921,11 @@ Expected: 前端依赖与 Rust Workspace 全部通过。
 - Create: `src/domain/taxonomy.ts`
 - Test: `src/domain/__tests__/taxonomy.test.ts`
 
-- [ ] **Step 1: 定义真实雷蛇驱动分类分组与字段字典**
+- [x] **Step 1: 定义真实雷蛇驱动分类分组与字段字典**
   - 一级分类：`performance`（性能与传感）、`keys`（按键与自定义）、`lighting`（灯光与指示灯）、`power`（电源与节能）、`meta`（配置元数据）、`extended`（其他扩展配置——自动收纳任何未知新设备的未收录顶层键，永不漏显示）。
   - 已知设备 PID 表（如 `192` Viper V3 Pro、`746` Huntsman V3 HE Magnetic TKL 8KHz），未知 PID 回退为 `doc.deviceName || "Razer #<productId>"`。
   - 字段摘要函数 `summarizeField(key, value)`：针对 `dpi`、`dpiStages`、`rotation`、`inGamePollingRate`、`actuationPoint`、`snapTap`、`brightness`、`bottomDeadzone` 提供人类可读摘要，未知对象/数组返回 `N 字段` / `N 项`。
-- [ ] **Step 2: 单元测试覆盖未知设备字段自动落入 `extended` 分组且不报错**
+- [x] **Step 2: 单元测试覆盖未知设备字段自动落入 `extended` 分组且不报错**
 
 Run: `pnpm test src/domain/__tests__/taxonomy.test.ts`
 Expected: PASS
@@ -894,12 +938,12 @@ Expected: PASS
 - Create: `src/domain/treeLayout.ts`
 - Test: `src/domain/__tests__/treeLayout.test.ts`
 
-- [ ] **Step 1: 抽离纯函数 `buildTreeHierarchy`、`layoutOrthogonalTree` 与 `roundedOrthogonalPath`**
+- [x] **Step 1: 抽离纯函数 `buildTreeHierarchy`、`layoutOrthogonalTree` 与 `roundedOrthogonalPath`**
   - 节点类型：`root`（`224×72`）、`category`（`156×40`）、`curve`（`248×104`，含内嵌迷你曲线）、`field`（`214×52`）。
   - 支持任意深度嵌套对象/数组展开至第 4 层（超过 12 项数组改为点击后在右侧抽屉分页/滚动编辑，避免画布节点爆炸）。
   - 递归测量每棵子树高度 `_subH`，父节点垂直居中于其直接子节点组，水平间距 `H_GAP = 64`，同类垂直间距 `V_GAP = 14`，分类间距 `GRP_GAP = 24`。
   - `roundedOrthogonalPath(x1, y1, x2, y2)` 生成带 `r <= 8` 二次贝塞尔圆角的正交折线 SVG path。
-- [ ] **Step 2: 单元测试验证节点无重叠、折叠后子节点正确裁剪、折线路径端点与节点锚点精确对齐**
+- [x] **Step 2: 单元测试验证节点无重叠、折叠后子节点正确裁剪、折线路径端点与节点锚点精确对齐**
 
 Run: `pnpm test src/domain/__tests__/treeLayout.test.ts`
 Expected: PASS
@@ -913,11 +957,11 @@ Expected: PASS
 - Create: `src/store/useEditorStore.ts`
 - Test: `src/store/__tests__/useEditorStore.test.ts`
 
-- [ ] **Step 1: 设计状态结构与不可变更新流**
+- [x] **Step 1: 设计状态结构与不可变更新流**
   - 核心状态：`filePath`、`fileName`、`document`、`originalDocument`（不可变快照用于 Diff/对比/一键还原）、`activeProfileIdx`、`dirtyProfileFlags`、`undoStack` / `redoStack`（最多保留 50 步 Profile 快照）。
   - 视图状态：`viewMode`（`'canvas' | 'json'`）、`jsonScope`（`'profile' | 'outer'`）、`openPopover`（`'search' | 'hash' | 'lut' | null`）、`activeEditor`（`{ type: 'curve' | 'dpi' | 'generic', path } | null`）、`expandedTreeIds`、`camera: { x, y, scale }`、`theme: 'dark' | 'light'`。
   - 所有编辑动作统一经过 `commitProfileMutation(mutator)`：推入撤销栈 → 更新当前 Profile → 异步/防抖同步调用 Rust `recompute_profile_hash` 更新权威 MD5。
-- [ ] **Step 2: 单测覆盖字段修改、撤销/重做、Profile 切换与一键还原**
+- [x] **Step 2: 单测覆盖字段修改、撤销/重做、Profile 切换与一键还原**
 
 Run: `pnpm test src/store/__tests__/useEditorStore.test.ts`
 Expected: PASS
@@ -934,11 +978,11 @@ Expected: PASS
 - Create: `src/components/canvas/TreeNodeCard.tsx`
 - Create: `src/components/canvas/MiniCurveSparkline.tsx`
 
-- [ ] **Step 1: 实现 `InfiniteCanvas.tsx`**
+- [x] **Step 1: 实现 `InfiniteCanvas.tsx`**
   - 鼠标左键拖动空白处平移（`pointerdown/move/up` + `setPointerCapture`）；滚轮围绕鼠标光标所在世界坐标缩放（`0.35×` – `1.8×`）。
   - 左下悬浮 HUD：缩小、缩放百分比、放大、「适配画布」（按当前布局外接矩形自动居中缩放）、「展开全部 / 收起细项」。
   - 点阵底纹背景随主题自动切换。
-- [ ] **Step 2: 实现 `OrthogonalEdges.tsx` 与 `TreeNodeCard.tsx`**
+- [x] **Step 2: 实现 `OrthogonalEdges.tsx` 与 `TreeNodeCard.tsx`**
   - SVG 折线层与节点卡片层共用同一个 `canvasWorld` transform；当前正在编辑或搜索高亮的节点链路以 `--connector-active` 加粗高亮。
   - Root 节点点击打开「属性与 MD5 校验」悬浮弹层；Category 节点点击展开/折叠；`dynamicSensitivity` 卡片内嵌 `MiniCurveSparkline` + 精度状态徽标，点击居中打开曲线编辑器；其他字段卡片标注“通用”徽标（未收录键）并点击滑出右侧抽屉。
 
@@ -953,7 +997,7 @@ Expected: PASS
 - Create: `src/components/editors/CurveChartSvg.tsx`
 - Create: `src/components/editors/CurvePointsTable.tsx`
 
-- [ ] **Step 1: 实现 `CurveChartSvg.tsx`**
+- [x] **Step 1: 实现 `CurveChartSvg.tsx`**
   - 遵循 `dataviz` 规范：
     - 浅/深双套已验证系列色（蓝 `#338ced/#257de0` 为当前曲线，橙 `#e76624/#f47230` 虚线为原文件参考）；
     - 1px 实线网格与整齐刻度（Y 步进 `0.25/0.5/1.0`，X 步进 `15/30/40/50`），`xMax > 250` 时在 `X=250` 绘制硬件 LUT 上限提示线（放置在底部不与曲线末端碰撞）；
@@ -961,7 +1005,7 @@ Expected: PASS
     - 拖拽过程自动吸附至 `0.01` 精度，锁定 `P0.x = 0`，相邻点保持最小间隔避免交叉，`Y ∈ [0.10, 5.00]`，`X ∈ [0, 350]`；
     - 悬浮十字准星（垂直标线 + 曲线焦点圆点 + 同时展示当前曲线与原文件倍率的 Tooltip）；
     - 支持 `X− / X+ / Y− / Y+` 动态视口缩放与自适应坐标上限。
-- [ ] **Step 2: 实现 `CurvePointsTable.tsx` 与 `CurveEditorModal.tsx`**
+- [x] **Step 2: 实现 `CurvePointsTable.tsx` 与 `CurveEditorModal.tsx`**
   - 模式切换分段按钮（经典 / 自然 / 跳跃 / 自定义）、内置模板套用下拉、一键规整 `0.01` 按钮、`+ 添加点`（上限 8 点，自动插入最大间距中点）、`原曲线对比` 开关。
   - 坐标表格每行支持 X/Y 两位小数手动精确输入（`step="0.01"`），并显示「0.01 精确」或原始长小数 +「原始浮点」警告徽标；任何修改同步触发 250 点 LUT 重算与画布内嵌迷你曲线刷新。
 
@@ -973,9 +1017,9 @@ Expected: PASS
 - Create: `src/components/editors/DpiStagesDrawer.tsx`
 - Create: `src/components/editors/GenericNodeDrawer.tsx`
 
-- [ ] **Step 1: 实现 `DpiStagesDrawer.tsx`**
+- [x] **Step 1: 实现 `DpiStagesDrawer.tsx`**
   - 支持多档位开关、激活档位单选、档位可见性复选（自动同步 `count`）、X/Y DPI 编辑与 X/Y 独立开关联动。
-- [ ] **Step 2: 实现 `GenericNodeDrawer.tsx`**
+- [x] **Step 2: 实现 `GenericNodeDrawer.tsx`**
   - 面向全线雷蛇产品（鼠标、磁轴键盘、耳机、底座等）任意 JSON 子树：
     - `boolean` → 滑动开关；
     - 已知枚举（如 `pollingRate`、`pollingRateWireless`）→ 下拉选择器；
@@ -999,11 +1043,11 @@ Expected: PASS
 - Create: `src/components/popovers/HashVerifyPopover.tsx`
 - Create: `src/components/popovers/LutTablePopover.tsx`
 
-- [ ] **Step 1: 实现 `Topbar.tsx`**
+- [x] **Step 1: 实现 `Topbar.tsx`**
   - 左侧：品牌标 `S4`、当前文件名/打开文件按钮、Profile 切换胶囊（带未保存修改小黄点）。
   - 中部：`树状画布 | 原始 JSON` 切换胶囊。
   - 右侧：3 个悬浮弹层图标按钮（🔍 搜索 `Ctrl+K`、🛡️ 属性与 MD5 校验带绿/黄状态圆点、📊 250 点 LUT——无动态灵敏度字段的设备自动禁用）+ 主题切换 + 还原修改 + 保存/导出按钮。
-- [ ] **Step 2: 实现三大悬浮弹层**
+- [x] **Step 2: 实现三大悬浮弹层**
   - `SearchPopover`：按中文标签或原始键名实时过滤，点击或回车自动展开所属分类节点、切回画布视图并将该节点平滑居中高亮。
   - `HashVerifyPopover`：展示设备名、类别与十六进制 PID、当前/原始 MD5 对比、校验公式及当前 Profile 已修改键清单。
   - `LutTablePopover`：展示 1–250 counts/ms 硬件查找表（速度、当前乘数、原文件值、差值着色），无障碍表视图替代悬停依赖。
@@ -1016,7 +1060,7 @@ Expected: PASS
 - Create: `src/components/json-fold/FoldCornerToggle.tsx`
 - Create: `src/components/json-fold/RawJsonSheet.tsx`
 
-- [ ] **Step 1: 实现 `FoldCornerToggle.tsx` 与 `RawJsonSheet.tsx`**
+- [x] **Step 1: 实现 `FoldCornerToggle.tsx` 与 `RawJsonSheet.tsx`**
   - 右上角 54×54 三角折页按钮，悬停微微翘起（64×64），点击通过 `clip-path: polygon(...)` + `visibility`（无画布半透明残影）在「树状画布」与「原始 JSON」之间切换。
   - JSON 视图支持切换「当前 Profile 解码 JSON（可编辑 + 语法实时校验 + 应用修改重算 MD5）」与「外层 `.synapse4` 封装（只读预览，含实时编码后的 Base64 payload 与重算 hash）」，并提供一键复制按钮。
 
@@ -1029,15 +1073,15 @@ Expected: PASS
 - Create: `src/hooks/useFileDrop.ts`
 - Modify: `src/App.tsx`
 
-- [ ] **Step 1: 绑定快捷键与文件拖放**
+- [x] **Step 1: 绑定快捷键与文件拖放**
   - `Ctrl+O` 打开文件、`Ctrl+S` 原位保存（含备份）、`Ctrl+Shift+S` 另存为导出、`Ctrl+Z` / `Ctrl+Y` 撤销/重做、`Ctrl+K` 打开搜索浮层、`Esc` 逐层关闭浮层/编辑器。
   - Tauri `onDragDropEvent` 监听系统文件拖入，仅接收 `.synapse4` / `.json` 文件，拖拽时显示居中提示遮罩。
-  - 窗口标题动态同步：`[文件名] * - Synapse 4 配置编辑器`；存在未保存修改时关闭窗口前弹确认提示。
-- [ ] **Step 2: 端到端与真机导入验证**
-  - 运行 Rust 全量测试：`cargo test --workspace`
-  - 运行前端全量测试与类型检查：`pnpm test && pnpm exec tsc --noEmit`
-  - 生产构建验证：`pnpm tauri build`（生成 Windows NSIS/MSI 安装包与免安装 `.exe`）
-  - **真机闭环验证（人工执行）**：用构建产物打开 `fixtures/synapse4/mouse/v3p_1600×0.175.synapse4` 与 `fixtures/synapse4/keyboard/Huntsman V3 HE Magnetic 8KHz.synapse4`，修改动态灵敏度点位（0.01）与按键/轮询率后导出新文件，在 Razer Synapse 4 官方客户端执行「导入」确认无报错且曲线/参数生效。
+  - 窗口标题动态同步：`[文件名] * - synapse4-editor`；存在未保存修改时关闭窗口前弹确认提示。
+- [x] **Step 2: 自动化验证与 Windows 打包**
+  - [x] 运行 Rust 全量测试：`cargo test --workspace`（11 项通过）
+  - [x] 运行前端全量测试与类型检查：`pnpm test && pnpm exec tsc --noEmit`（20 项通过）
+  - [x] 生产构建验证：`pnpm tauri build`（Windows NSIS/MSI 安装包与免安装 `.exe` 均生成）
+  - **官方客户端真机导入**已按用户决定跳过，导入和设备参数生效由用户自行验证。
 
 ---
 
@@ -1049,4 +1093,4 @@ Expected: PASS
 | **M2 桌面骨架**（Task 5–6） | Tauri v2 + React 工程与 IPC | `pnpm tauri dev` 可启动桌面窗口并读写 `fixtures/synapse4/` 文件 |
 | **M3 画布与折线树**（Task 7–10） | 无限画布 + 正交折线树 + 状态撤销栈 | 鼠标/键盘全字段通用展开、平移缩放、节点折叠与迷你曲线显示正常 |
 | **M4 编辑器与弹层**（Task 11–14） | 曲线弹窗 + 通用抽屉 + 3 个顶部浮层 + 折页 JSON | 0.01 拖拽与手输实时联动 LUT/MD5，折页切换无残影，未知字段无损编辑 |
-| **M5 打包发布**（Task 15） | Windows `.exe` / 安装包 + 真机导入验证 | `pnpm tauri build` 成功，导出文件可成功重新导入 Razer Synapse 4 |
+| **M5 打包发布**（Task 15） | Windows `.exe` / 安装包 | `pnpm tauri build` 成功。官方客户端导入由用户自行验证。 |

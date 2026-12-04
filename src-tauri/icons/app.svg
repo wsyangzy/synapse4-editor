@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 64 64">
+  <rect x="1" y="1" width="62" height="62" rx="14" fill="#141614" stroke="#343934" stroke-width="2"/>
+  <!-- Razer Synapse menu mark: https://assets2.razerzone.com/images/main-menu/icons/icon-synapse-new.svg -->
+  <path transform="translate(10 10) scale(1.23)" fill="#44d62c" fill-rule="evenodd"
+    d="M18,0A18,18,0,1,0,36,18,18.006,18.006,0,0,0,18,0m6.6,14.106a2.354,2.354,0,0,1-.71-.12l-1.951,1.843a4.492,4.492,0,0,1-1.82,6.12l.627,2.607a2.36,2.36,0,1,1-2.218.532l-.627-2.611a4.493,4.493,0,0,1-4.4-4.489c0-.049.006-.1.008-.145l-2.569-.763a2.357,2.357,0,1,1,.651-2.184l2.567.762a4.484,4.484,0,0,1,6.214-1.482l1.952-1.845A2.356,2.356,0,1,1,24.6,14.106"/>
+  <rect x="37" y="37" width="24" height="24" rx="7" fill="#141614" stroke="#44d62c" stroke-width="2.5"/>
+  <path d="m42 56 1.2-5.5 9-9 4.3 4.3-9 9L42 56Z" fill="#e7f7e4"/>
+  <path d="m50 43.7 4.3 4.3" stroke="#141614" stroke-width="1.5"/>
+</svg>

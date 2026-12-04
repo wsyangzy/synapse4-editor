@@ -1,0 +1,52 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "synapse4-editor",
+  "identifier": "io.synapse4.editor",
+  "version": "0.1.0",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "synapse4-editor",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 960,
+        "minHeight": 620,
+        "center": true,
+        "decorations": false,
+        "backgroundColor": "#101110"
+      }
+    ]
+  },
+  "bundle": {
+    "active": false,
+    "targets": [
+      "nsis",
+      "msi"
+    ],
+    "windows": {
+      "webviewInstallMode": { "type": "offlineInstaller", "silent": true },
+      "wix": { "language": "zh-CN" },
+      "nsis": { "languages": ["SimpChinese"] }
+    },
+    "icon": [
+      "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "synapse4"
+        ],
+        "name": "Synapse 4 Profile",
+        "description": "Razer Synapse 4 配置文件",
+        "role": "Editor"
+      }
+    ]
+  }
+}

@@ -1,0 +1,118 @@
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+use synapse4_core::{DecodedDocument, DecodedProfile, canonical::compute_profile_hash, codec};
+
+pub struct Document {
+    pub path: PathBuf,
+    pub current: DecodedDocument,
+    pub saved: DecodedDocument,
+    pub selected: usize,
+    undo: Vec<(usize, Value)>,
+    redo: Vec<(usize, Value)>,
+}
+
+impl Document {
+    pub fn open(path: PathBuf) -> Result<Self, String> {
+        if !supported(&path) {
+            return Err("请选择 .synapse4 或 .json 配置文件".into());
+        }
+        let content = std::fs::read_to_string(&path)
+            .map_err(|error| format!("无法读取 {}：{error}", path.display()))?;
+        let current = codec::decode_synapse4_str(content.trim_start_matches('\u{feff}'))
+            .map_err(|error| error.to_string())?;
+        Ok(Self {
+            path,
+            saved: current.clone(),
+            current,
+            selected: 0,
+            undo: Vec::new(),
+            redo: Vec::new(),
+        })
+    }
+
+    pub fn profile(&self) -> Option<&DecodedProfile> {
+        self.current.profiles.get(self.selected)
+    }
+
+    pub fn dirty(&self) -> bool {
+        self.current
+            .profiles
+            .iter()
+            .zip(&self.saved.profiles)
+            .any(|(current, saved)| current.data != saved.data)
+    }
+
+    pub fn replace_profile(&mut self, updated: Value) {
+        if self
+            .profile()
+            .is_some_and(|profile| profile.data != updated)
+        {
+            let previous = self.set_profile(self.selected, updated);
+            self.undo.push((self.selected, previous));
+            if self.undo.len() > 100 {
+                self.undo.remove(0);
+            }
+            self.redo.clear();
+        }
+    }
+
+    pub fn history(&mut self, redo: bool) {
+        let next = if redo {
+            self.redo.pop()
+        } else {
+            self.undo.pop()
+        };
+        if let Some((index, data)) = next {
+            let previous = self.set_profile(index, data);
+            let target = if redo { &mut self.undo } else { &mut self.redo };
+            target.push((index, previous));
+            self.selected = index;
+        }
+    }
+
+    fn set_profile(&mut self, index: usize, data: Value) -> Value {
+        let profile = &mut self.current.profiles[index];
+        profile.computed_hash = compute_profile_hash(&data);
+        profile.hash_valid = profile
+            .computed_hash
+            .eq_ignore_ascii_case(&profile.original_hash);
+        std::mem::replace(&mut profile.data, data)
+    }
+
+    pub fn write(&mut self, path: &Path, update_source: bool) -> Result<(), String> {
+        let raw = codec::to_raw_file(&self.current).map_err(|error| error.to_string())?;
+        let content = serde_json::to_vec_pretty(&raw).map_err(|error| error.to_string())?;
+        // The destination confirmed by the file picker may already contain an older export.
+        crate::backup::write_document(path, &content, true)
+            .map_err(|error| format!("无法保存 {}：{error}", path.display()))?;
+        if update_source {
+            for (profile, entry) in self.current.profiles.iter_mut().zip(raw.profiles) {
+                profile.name = entry.name;
+                profile.original_hash = entry.hash.clone();
+                profile.computed_hash = entry.hash;
+                profile.hash_valid = true;
+            }
+            self.saved = self.current.clone();
+        }
+        Ok(())
+    }
+}
+
+pub fn supported(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            ["synapse4", "json"]
+                .iter()
+                .any(|kind| kind.eq_ignore_ascii_case(extension))
+        })
+}
+
+pub fn profile_name(profile: &DecodedProfile) -> &str {
+    profile
+        .data
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or(&profile.name)
+}
