@@ -1,4 +1,7 @@
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 use serde_json::Value;
 use synapse4_core::{DecodedDocument, DecodedProfile, canonical::compute_profile_hash, codec};
@@ -10,6 +13,8 @@ pub struct Document {
     pub selected: usize,
     undo: Vec<(usize, Value)>,
     redo: Vec<(usize, Value)>,
+    is_dirty: bool,
+    cached_profile: Option<(usize, Rc<Value>)>,
 }
 
 impl Document {
@@ -28,6 +33,8 @@ impl Document {
             selected: 0,
             undo: Vec::new(),
             redo: Vec::new(),
+            is_dirty: false,
+            cached_profile: None,
         })
     }
 
@@ -36,11 +43,31 @@ impl Document {
     }
 
     pub fn dirty(&self) -> bool {
-        self.current
-            .profiles
-            .iter()
-            .zip(&self.saved.profiles)
-            .any(|(current, saved)| current.data != saved.data)
+        self.is_dirty
+    }
+
+    /// 滚动重绘复用只读快照，数据写入和撤销重做后重新生成。
+    pub fn profile_snapshot(&mut self) -> Option<Rc<Value>> {
+        if let Some((index, data)) = &self.cached_profile
+            && *index == self.selected
+        {
+            return Some(data.clone());
+        }
+        let data = Rc::new(self.profile()?.data.clone());
+        self.cached_profile = Some((self.selected, data.clone()));
+        Some(data)
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    pub fn undo_len(&self) -> usize {
+        self.undo.len()
     }
 
     pub fn replace_profile(&mut self, updated: Value) {
@@ -77,7 +104,15 @@ impl Document {
         profile.hash_valid = profile
             .computed_hash
             .eq_ignore_ascii_case(&profile.original_hash);
-        std::mem::replace(&mut profile.data, data)
+        let previous = std::mem::replace(&mut profile.data, data);
+        self.cached_profile = None;
+        self.is_dirty = self
+            .current
+            .profiles
+            .iter()
+            .zip(&self.saved.profiles)
+            .any(|(current, saved)| current.data != saved.data);
+        previous
     }
 
     pub fn write(&mut self, path: &Path, update_source: bool) -> Result<(), String> {
@@ -94,6 +129,7 @@ impl Document {
                 profile.hash_valid = true;
             }
             self.saved = self.current.clone();
+            self.is_dirty = false;
         }
         Ok(())
     }

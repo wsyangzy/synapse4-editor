@@ -1,9 +1,11 @@
-use gpui::{Bounds, PathBuilder, Pixels, Point, Window, fill, point, px, rgb, size};
+use gpui::{Bounds, PathBuilder, Pixels, Point, Window, fill, point, px, rgb, rgba, size};
 use serde_json::{Value, json};
 use synapse4_core::{
     CurvePoint,
     spline::{self, MonotoneCubicSpline},
 };
+
+use crate::theme;
 
 pub const MODE_CUSTOM: u64 = 3;
 pub const CURVE_PATH: &str = "/dynamicSensitivity";
@@ -19,8 +21,11 @@ impl Plot {
     pub fn new(area: Bounds<Pixels>, x_max: f64, y_max: f64) -> Self {
         Self {
             bounds: Bounds::new(
-                area.origin + point(px(42.), px(18.)),
-                size(area.size.width - px(64.), area.size.height - px(46.)),
+                area.origin + point(px(46.), px(16.)),
+                size(
+                    (area.size.width - px(64.)).max(px(60.)),
+                    (area.size.height - px(44.)).max(px(60.)),
+                ),
             ),
             x_max,
             y_max,
@@ -52,7 +57,7 @@ impl Plot {
                 let x = f32::from(offset.x);
                 let y = f32::from(offset.y);
                 let distance = x * x + y * y;
-                (distance <= 100.).then_some((index, distance))
+                (distance <= 144.).then_some((index, distance))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(index, _)| index)
@@ -159,25 +164,79 @@ pub fn paint(
     window: &mut Window,
 ) {
     let area = plot.bounds;
+
+    // 垂直网格线（6 等分）
     for i in 0..=6 {
         let x = area.left() + area.size.width * (i as f32 / 6.);
         window.paint_quad(fill(
             Bounds::new(point(x, area.top()), size(px(1.), area.size.height)),
-            rgb(crate::theme::LINE),
+            rgb(if i == 0 { 0x2a313b } else { 0x1a1f26 }),
         ));
     }
+    // 水平网格线（4 等分）
     for i in 0..=4 {
         let y = area.top() + area.size.height * (i as f32 / 4.);
         window.paint_quad(fill(
             Bounds::new(point(area.left(), y), size(area.size.width, px(1.))),
-            rgb(crate::theme::LINE),
+            rgb(if i == 4 { 0x2a313b } else { 0x1a1f26 }),
         ));
     }
-    for (data, color, width) in [
-        (reference, 0xf47230, 1.5),
-        (points, crate::theme::CURVE, 2.5),
+
+    // 1.0× 基准参考线（高亮暗灰标尺）
+    if plot.y_max >= 1.0 {
+        let y1 = plot.screen(CurvePoint { x: 0., y: 1.0 }).y;
+        window.paint_quad(fill(
+            Bounds::new(point(area.left(), y1), size(area.size.width, px(1.))),
+            rgba(0x44d62c38),
+        ));
+    }
+
+    // 悬停/选中控制点十字引导线
+    if let Some(idx) = hover.or(selected)
+        && let Some(&pt) = points.get(idx)
+    {
+        let center = plot.screen(pt);
+        window.paint_quad(fill(
+            Bounds::new(point(center.x, area.top()), size(px(1.), area.size.height)),
+            rgba(0x44d62c55),
+        ));
+        window.paint_quad(fill(
+            Bounds::new(point(area.left(), center.y), size(area.size.width, px(1.))),
+            rgba(0x44d62c55),
+        ));
+    }
+
+    let main_spline = MonotoneCubicSpline::new(points).ok();
+
+    // 主曲线下方半透明琥珀面积填充
+    if let Some(spline) = &main_spline {
+        let mut fill_path = PathBuilder::fill();
+        let bottom_y = area.bottom();
+        for i in 0..=120 {
+            let x = plot.x_max * f64::from(i) / 120.;
+            let p = plot.screen(CurvePoint {
+                x,
+                y: spline.eval(x),
+            });
+            if i == 0 {
+                fill_path.move_to(point(p.x, bottom_y));
+            }
+            fill_path.line_to(p);
+        }
+        fill_path.line_to(point(area.right(), bottom_y));
+        fill_path.close();
+        if let Ok(built) = fill_path.build() {
+            window.paint_path(built, rgba(0xf59e0b1c));
+        }
+    }
+
+    // 参考曲线与主曲线描边
+    let reference_spline = MonotoneCubicSpline::new(reference).ok();
+    for (spline, color, width) in [
+        (reference_spline.as_ref(), 0x64748b, 1.5),
+        (main_spline.as_ref(), theme::CURVE_AMBER, 2.4),
     ] {
-        if let Ok(spline) = MonotoneCubicSpline::new(data) {
+        if let Some(spline) = spline {
             let mut path = PathBuilder::stroke(px(width));
             for i in 0..=200 {
                 let x = plot.x_max * f64::from(i) / 200.;
@@ -196,10 +255,17 @@ pub fn paint(
             }
         }
     }
+
+    // 控制点渲染（选中/悬浮带雷蛇绿外环光晕）
     for (index, &sample) in points.iter().enumerate() {
         let center = plot.screen(sample);
         let highlighted = selected == Some(index) || hover == Some(index);
-        let radius = if highlighted { px(7.) } else { px(5.) };
+        if highlighted {
+            let halo = px(11.);
+            let bounds = Bounds::new(center - point(halo, halo), size(halo * 2., halo * 2.));
+            window.paint_quad(fill(bounds, rgba(0x44d62c30)).corner_radii(halo));
+        }
+        let radius = if highlighted { px(6.5) } else { px(4.5) };
         let bounds = Bounds::new(
             center - point(radius, radius),
             size(radius * 2., radius * 2.),
@@ -208,15 +274,52 @@ pub fn paint(
             fill(
                 bounds,
                 rgb(if highlighted {
-                    crate::theme::TEXT
+                    theme::RAZER_GREEN
                 } else {
-                    crate::theme::CURVE
+                    theme::CURVE_AMBER
                 }),
             )
             .corner_radii(radius),
         );
         let inner = radius - px(2.);
         let bounds = Bounds::new(center - point(inner, inner), size(inner * 2., inner * 2.));
-        window.paint_quad(fill(bounds, rgb(crate::theme::SURFACE)).corner_radii(inner));
+        window.paint_quad(fill(bounds, rgb(theme::BG_CHROME)).corner_radii(inner));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn moved_keeps_monotonic_x_and_clamps_origin_x() {
+        let pts = vec![
+            CurvePoint { x: 0.0, y: 1.0 },
+            CurvePoint { x: 20.0, y: 1.2 },
+            CurvePoint { x: 80.0, y: 1.5 },
+        ];
+        let origin = moved(&pts, 0, CurvePoint { x: 10.0, y: 1.1 }).unwrap();
+        assert_eq!(origin.x, 0.0);
+        assert_eq!(origin.y, 1.1);
+
+        let mid = moved(&pts, 1, CurvePoint { x: 99.0, y: 1.3 }).unwrap();
+        assert!(mid.x < 80.0);
+        assert_eq!(mid.y, 1.3);
+    }
+
+    #[test]
+    fn recompile_generates_250_lut_entries() {
+        let base = json!({
+            "state": 1,
+            "mode": 3,
+            "points": [],
+            "customSensorAccelerations": []
+        });
+        let start = json!({"x": 0.0, "y": 1.0});
+        let end = json!({"x": 100.0, "y": 1.6});
+        let updated = recompile(&base, vec![start, end]).unwrap();
+        let lut = &updated["customSensorAccelerations"];
+        assert_eq!(lut.as_array().unwrap().len(), 250);
+        assert_eq!(updated["mode"], MODE_CUSTOM);
     }
 }
