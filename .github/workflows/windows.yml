@@ -1,0 +1,86 @@
+name: Windows Build and Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event_name != 'push' || !github.event.deleted
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Rust toolchain
+        run: |
+          $channel = Select-String -LiteralPath 'rust-toolchain.toml' -Pattern '^\s*channel\s*=\s*"([^"]+)"'
+          $toolchain = $channel.Matches[0].Groups[1].Value
+          rustup toolchain install $toolchain --profile minimal --component rustfmt --no-self-update --no-update
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Check workspace
+        run: cargo check --workspace --all-targets --release --locked
+
+      - name: Test workspace
+        run: cargo test --workspace --release --locked
+
+      - name: Build Windows x64 executable
+        run: cargo build --release --locked -p synapse4-editor
+
+      - name: Package executable and generate checksum
+        run: |
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          $archive = 'synapse4-editor-windows-x64.zip'
+          Compress-Archive -LiteralPath 'target/release/synapse4-editor.exe' -DestinationPath "dist/$archive" -Force
+          $hash = (Get-FileHash -LiteralPath "dist/$archive" -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath 'dist/SHA256SUMS.txt' -Value "${hash}  ${archive}`n" -Encoding ascii -NoNewline
+
+      - name: Upload Windows x64 package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: synapse4-editor-windows-x64
+          path: |
+            dist/synapse4-editor-windows-x64.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download Windows x64 package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: synapse4-editor-windows-x64
+          path: dist
+
+      - name: Verify checksum and publish Release
+        shell: bash
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          sha256sum --check SHA256SUMS.txt
+          gh release create "$RELEASE_TAG" \
+            --verify-tag --generate-notes --title "$RELEASE_TAG" \
+            synapse4-editor-windows-x64.zip SHA256SUMS.txt

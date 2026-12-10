@@ -1,5 +1,7 @@
 # synapse4-editor
 
+[![Windows 构建状态](https://github.com/wsyangzy/synapse4-editor/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/wsyangzy/synapse4-editor/actions/workflows/windows.yml)
+
 ![synapse4-editor 应用图标](docs/screenshots/app-icon.png)
 
 **在 Windows 上离线查看、编辑和导出 Razer Synapse 4 配置。**
@@ -42,6 +44,8 @@ synapse4-editor 使用 **Rust 和 GPUI** 构建原生桌面界面。打开驱动
 
 ## 运行与构建
 
+如需直接运行，下载 `synapse4-editor-windows-x64.zip`，解压后双击 `synapse4-editor.exe`。同页提供 `SHA256SUMS.txt`，可用 PowerShell 的 `Get-FileHash -Algorithm SHA256` 核对下载包。 [GitHub Releases](https://github.com/wsyangzy/synapse4-editor/releases)
+
 从源码构建需要 Windows MSVC 工具链和 Windows SDK。仓库用 `rust-toolchain.toml` 固定 Rust 工具链。在仓库根目录运行以下命令。 [工具链配置](rust-toolchain.toml)
 
 ```powershell
@@ -74,5 +78,7 @@ cargo build --release --locked -p synapse4-editor
 ```powershell
 cargo test --workspace --locked
 ```
+
+推送到 `main`、向 `main` 提交 Pull Request 或手动运行工作流时，GitHub Actions 会检查格式、运行测试并生成 Windows x64 构建产物。推送 `vX.Y.Z` 版本标签后，同一工作流会在构建成功时将 ZIP 和校验文件发布到对应的 GitHub Release。 [Windows Build and Release](https://github.com/wsyangzy/synapse4-editor/actions/workflows/windows.yml)
 
 部分硬件校准和游戏模式选项受导出字段覆盖范围限制，界面提供操作说明或禁用控件。SNAP FLEX 的非空键位结构仍待驱动导出样本确认。完整的窗口交互、保存与导出流程，以及导出的配置在 Razer Synapse 4 中的导入和设备生效，需要在 Windows 与对应设备上手动验证。 [手动验收清单](docs/superpowers/plans/2026-12-04-gpui-hardware-ui.md#2026-12-08-驱动界面复刻手动验收)
