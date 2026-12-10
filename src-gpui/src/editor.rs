@@ -1,20 +1,33 @@
-use std::{cell::Cell, path::PathBuf, rc::Rc};
+use std::{cell::Cell, collections::HashMap, path::PathBuf, rc::Rc, time::Duration};
 
 use gpui::{
-    AnyElement, App, Context, ExternalPaths, FocusHandle, Focusable, InteractiveElement,
-    KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathPromptOptions,
-    Pixels, ScrollHandle, Window, WindowControlArea, actions, canvas, div, img, prelude::*, px,
-    rgb, rgba,
+    AnyElement, App, AppContext as _, Context, Entity, ExternalPaths, FocusHandle, Focusable,
+    InteractiveElement as _, IntoElement, KeyBinding, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ParentElement as _, PathPromptOptions, Pixels, Point, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div,
+    prelude::FluentBuilder as _, px, rgb,
+};
+use gpui_component::{
+    Sizable as _,
+    color_picker::{ColorPickerEvent, ColorPickerState},
+    input::{Input, InputEvent, InputState},
+    notification::NotificationType,
+    scroll::ScrollableElement as _,
+    slider::{SliderEvent, SliderState, SliderValue},
 };
 use serde_json::{Value, json};
 use synapse4_core::{CurvePoint, spline};
 
 use crate::{
     chart::{self, CURVE_PATH, MODE_CUSTOM, Plot},
-    document::{self, Document, profile_name},
-    field::{self, CURVE, SECTIONS},
-    input::TextInput,
-    theme,
+    device::{self, DeckSection, DeviceKind, SectionId},
+    document::{self, Document},
+    panels::{
+        calibration, chrome, drawers, empty, generic_fields, keyboard_competitive,
+        keyboard_magnetic, keyboard_visual, lighting_power, mouse_curve, mouse_custom,
+        mouse_sensor,
+    },
+    schema, theme,
 };
 
 actions!(
@@ -26,7 +39,6 @@ actions!(
         Undo,
         Redo,
         Find,
-        Accept,
         Cancel,
         RemovePoint,
         NextFocus,
@@ -43,83 +55,130 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-y", Redo, Some("Editor")),
         KeyBinding::new("ctrl-shift-z", Redo, Some("Editor")),
         KeyBinding::new("ctrl-k", Find, Some("Editor")),
-        KeyBinding::new("enter", Accept, Some("Editor")),
         KeyBinding::new("escape", Cancel, Some("Editor")),
-        KeyBinding::new("delete", RemovePoint, Some("Editor && !TextInput")),
+        KeyBinding::new("delete", RemovePoint, Some("Editor && !Input")),
         KeyBinding::new("tab", NextFocus, Some("Editor")),
         KeyBinding::new("shift-tab", PreviousFocus, Some("Editor")),
     ]);
 }
 
-enum Replace {
+#[derive(Clone)]
+pub enum ReplaceAction {
     Open(PathBuf),
-    Close,
+    CloseDocument,
 }
 
-enum Edit {
-    Field(String),
-    Point(usize),
-    Find,
+pub(crate) struct Drag {
+    pub index: usize,
+    pub cursor: Point<Pixels>,
+    pub original: CurvePoint,
+    pub preview: Vec<CurvePoint>,
+    pub plot: Plot,
 }
 
-enum Overlay {
-    Confirm(Replace),
-    Edit {
-        target: Edit,
-        title: String,
-        input: gpui::Entity<TextInput>,
-        second: Option<gpui::Entity<TextInput>>,
-        error: Option<String>,
-    },
-    Hash,
-    Lut,
+pub(crate) struct InlineEdit {
+    pub path: String,
+    pub input: Entity<InputState>,
+    pub _sub: Subscription,
 }
 
-struct Drag {
-    index: usize,
-    cursor: gpui::Point<Pixels>,
-    original: CurvePoint,
-    preview: Vec<CurvePoint>,
-    plot: Plot,
+#[derive(Clone, PartialEq, Eq)]
+enum KeyCaptureTarget {
+    Replace(String),
+    Append(String),
+    SnapTapPair(Option<String>),
+}
+
+struct KeyCapture {
+    target: KeyCaptureTarget,
+    special_keys: [bool; 7],
+    held_key: Option<String>,
+    finished: bool,
+    _subscription: Subscription,
+}
+
+struct NumericSlider {
+    state: Entity<SliderState>,
+    _sub: Subscription,
+    actuation: bool,
+}
+
+struct RapidSlider {
+    state: Entity<SliderState>,
+    _sub: Subscription,
+}
+
+fn rapid_trigger_slider_position(sensitivity_mm: f64) -> f32 {
+    (1.1 - sensitivity_mm) as f32
+}
+
+fn rapid_trigger_sensitivity(position: f32) -> f64 {
+    1.1 - f64::from(position)
 }
 
 pub struct Editor {
-    document: Option<Document>,
+    pub(crate) document: Option<Document>,
+    pub(crate) startup_error: Option<String>,
     focus: FocusHandle,
-    section: usize,
-    path: String,
-    scroll: ScrollHandle,
-    sidebar_scroll: ScrollHandle,
-    overlay: Option<Overlay>,
-    overlay_focus: FocusHandle,
-    message: Option<(String, bool)>,
+    pub(crate) scroll: ScrollHandle,
+    pub(crate) active_section: SectionId,
+    pub(crate) highlight_path: Option<String>,
+    pub(crate) curve_expanded: bool,
+    pub(crate) dpi_independent: Option<bool>,
+    pub(crate) kb_hypershift: bool,
+    pub(crate) kb_selected_keys: Vec<String>,
+    pub(crate) kb_gamepad_expanded: bool,
+    pub(crate) lighting_advanced: bool,
+    pub(crate) selected_point: Option<usize>,
+    pub(crate) hover_point: Option<usize>,
+    pub(crate) plot: Rc<Cell<Option<Plot>>>,
+    pub(crate) drag: Option<Drag>,
+    pub(crate) inline_edit: Option<InlineEdit>,
+    key_capture: Option<KeyCapture>,
+    pub(crate) color_picker: Option<Entity<ColorPickerState>>,
+    _color_sub: Option<Subscription>,
+    rt_sliders: HashMap<String, RapidSlider>,
+    numeric_sliders: HashMap<String, NumericSlider>,
     busy: bool,
-    plot: Rc<Cell<Option<Plot>>>,
-    drag: Option<Drag>,
-    selected_point: Option<usize>,
-    hover: Option<usize>,
+    busy_message: Option<&'static str>,
 }
 
 impl Editor {
-    pub fn new(path: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
+    pub fn new(path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut editor = Self {
             document: None,
+            startup_error: None,
             focus: cx.focus_handle(),
-            section: 0,
-            path: String::new(),
             scroll: ScrollHandle::new(),
-            sidebar_scroll: ScrollHandle::new(),
-            overlay: None,
-            overlay_focus: cx.focus_handle(),
-            message: None,
-            busy: false,
+            active_section: SectionId::MetadataAndExtra,
+            highlight_path: None,
+            curve_expanded: false,
+            dpi_independent: None,
+            kb_hypershift: false,
+            kb_selected_keys: Vec::new(),
+            kb_gamepad_expanded: false,
+            lighting_advanced: false,
+            selected_point: None,
+            hover_point: None,
             plot: Rc::new(Cell::new(None)),
             drag: None,
-            selected_point: None,
-            hover: None,
+            inline_edit: None,
+            key_capture: None,
+            color_picker: None,
+            _color_sub: None,
+            rt_sliders: HashMap::new(),
+            numeric_sliders: HashMap::new(),
+            busy: false,
+            busy_message: None,
         };
         if let Some(path) = path {
-            editor.load(path, cx);
+            match Document::open(path) {
+                Ok(doc) => {
+                    editor.document = Some(doc);
+                    editor.reset_view_state(window, cx);
+                }
+                Err(error) => editor.startup_error = Some(error),
+            }
         }
         editor
     }
@@ -128,68 +187,461 @@ impl Editor {
         self.focus.focus(window, cx);
     }
 
-    fn profile(&self) -> Option<&Value> {
-        self.document
-            .as_ref()?
-            .profile()
-            .map(|profile| &profile.data)
+    pub(crate) fn profile(&self) -> Option<&Value> {
+        self.document.as_ref()?.profile().map(|p| &p.data)
     }
 
-    fn curve(&self) -> Option<&Value> {
+    pub(crate) fn curve(&self) -> Option<&Value> {
         self.profile()?.pointer(CURVE_PATH)
     }
 
-    fn dirty(&self) -> bool {
+    pub(crate) fn dirty(&self) -> bool {
         self.document.as_ref().is_some_and(Document::dirty)
     }
 
-    fn load(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        match Document::open(path) {
-            Ok(document) => {
-                self.document = Some(document);
-                self.sidebar_scroll = ScrollHandle::new();
-                self.reset_location();
-                self.message = None;
+    pub(crate) fn is_busy(&self) -> bool {
+        self.busy
+    }
+
+    pub(crate) fn busy_message(&self) -> Option<&'static str> {
+        self.busy_message
+    }
+
+    pub(crate) fn device_kind(&self) -> DeviceKind {
+        match (self.document.as_ref(), self.profile()) {
+            (Some(doc), Some(profile)) => {
+                device::detect_device_kind(&doc.current.category, profile)
             }
-            Err(error) => self.message = Some((error, true)),
+            _ => DeviceKind::Generic,
+        }
+    }
+
+    pub(crate) fn sections(&self) -> Vec<DeckSection> {
+        let Some(profile) = self.profile() else {
+            return Vec::new();
+        };
+        device::build_sections(self.device_kind(), profile)
+    }
+
+    pub(crate) fn notify(
+        &self,
+        kind: NotificationType,
+        message: impl Into<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        drawers::push_toast(kind, message, window, cx);
+    }
+
+    fn load(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        match Document::open(path) {
+            Ok(doc) => {
+                self.document = Some(doc);
+                self.startup_error = None;
+                self.scroll = ScrollHandle::new();
+                self.reset_view_state(window, cx);
+                self.notify(NotificationType::Success, "配置已加载", window, cx);
+            }
+            Err(error) => self.notify(NotificationType::Error, error, window, cx),
         }
         cx.notify();
     }
 
-    fn reset_location(&mut self) {
-        let section = self
-            .profile()
-            .and_then(Value::as_object)
-            .and_then(|profile| {
-                profile
-                    .iter()
-                    .map(|(key, value)| field::section(key, value))
-                    .min()
-            })
-            .unwrap_or(6);
-        self.navigate(section, String::new());
-    }
-
-    fn navigate(&mut self, section: usize, path: String) {
-        self.section = section;
-        self.path = path;
+    fn reset_view_state(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.scroll = ScrollHandle::new();
+        self.active_section = SectionId::MetadataAndExtra;
+        self.curve_expanded = false;
+        self.dpi_independent = None;
         self.drag = None;
         self.plot.set(None);
         self.selected_point = None;
-        self.hover = None;
+        self.hover_point = None;
+        self.highlight_path = None;
+        self.inline_edit = None;
+        self.key_capture = None;
+        self.kb_hypershift = false;
+        self.lighting_advanced = false;
+        self.kb_gamepad_expanded = false;
+        self.rt_sliders.clear();
+        self.numeric_sliders.clear();
+        self.kb_selected_keys.clear();
+        if let Some(first) = self.sections().first() {
+            self.active_section = first.id;
+        }
+        self.sync_widget_states(window, cx);
     }
 
-    fn report(&mut self, message: impl Into<String>, error: bool, cx: &mut Context<Self>) {
-        self.message = Some((message.into(), error));
+    /// 同步 `ColorPickerState`（快速灯效主色）与 `SliderState`（键盘单键 Rapid Trigger 灵敏度）。
+    pub(crate) fn sync_widget_states(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(hex) = self
+            .profile()
+            .and_then(|p| p.pointer("/quickEffects/selectedEffectSetting/color1"))
+            .and_then(Value::as_str)
+        {
+            let hsla =
+                theme::parse_hex_color(hex).unwrap_or_else(|| theme::hsla_hex(theme::RAZER_GREEN));
+            if let Some(picker) = &self.color_picker {
+                picker.update(cx, |s, cx| s.set_value(hsla, window, cx));
+            } else {
+                let picker = cx.new(|cx| ColorPickerState::new(window, cx).default_value(hsla));
+                let sub = cx.subscribe_in(&picker, window, |this, _, event, _window, cx| {
+                    if let ColorPickerEvent::Change(Some(color)) = event {
+                        let next_hex = theme::format_hsla_hex(*color);
+                        // 直接写回文档，避免在 ColorPicker 回调内重入更新 picker 实体
+                        this.apply_raw(
+                            "/quickEffects/selectedEffectSetting/color1",
+                            json!(next_hex),
+                            cx,
+                        );
+                    }
+                });
+                self.color_picker = Some(picker);
+                self._color_sub = Some(sub);
+            }
+        } else {
+            self.color_picker = None;
+            self._color_sub = None;
+        }
+
+        let slider_values = self
+            .rt_sliders
+            .keys()
+            .map(|pointer| {
+                let raw = self
+                    .profile()
+                    .and_then(|profile| {
+                        keyboard_visual::parameter_value(profile, pointer, self.kb_hypershift)
+                    })
+                    .and_then(Value::as_f64)
+                    .unwrap_or(4.0);
+                let sensitivity = schema::rapid_trigger_to_mm(raw);
+                (pointer.clone(), rapid_trigger_slider_position(sensitivity))
+            })
+            .collect::<Vec<_>>();
+        for (pointer, mm) in slider_values {
+            if let Some(slider) = self.rt_sliders.get(&pointer) {
+                slider.state.update(cx, |state, cx| {
+                    state.set_value(SliderValue::Single(mm), window, cx)
+                });
+            }
+        }
+        let numeric_values = self
+            .numeric_sliders
+            .iter()
+            .filter_map(|(pointer, slider)| {
+                let profile = self.profile()?;
+                let position = if slider.actuation {
+                    let key = pointer.split('/').nth(2)?;
+                    4.1 - schema::raw_actuation_to_mm(keyboard_visual::actuation_raw(
+                        profile,
+                        key,
+                        self.kb_hypershift,
+                    ))
+                } else {
+                    profile.pointer(pointer)?.as_f64()?
+                };
+                Some((pointer.clone(), position as f32))
+            })
+            .collect::<Vec<_>>();
+        for (pointer, value) in numeric_values {
+            if let Some(slider) = self.numeric_sliders.get(&pointer) {
+                slider.state.update(cx, |state, cx| {
+                    state.set_value(SliderValue::Single(value), window, cx)
+                });
+            }
+        }
+    }
+
+    pub(crate) fn numeric_slider(
+        &mut self,
+        pointer: &str,
+        raw: f64,
+        range: (f32, f32, f32),
+        actuation: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<SliderState> {
+        if let Some(slider) = self.numeric_sliders.get(pointer) {
+            return slider.state.clone();
+        }
+        let position = if actuation {
+            4.1 - schema::raw_actuation_to_mm(raw)
+        } else {
+            raw
+        } as f32;
+        let state = cx.new(|_| {
+            SliderState::new()
+                .min(range.0)
+                .max(range.1)
+                .step(range.2)
+                .default_value(position)
+        });
+        let target = pointer.to_owned();
+        let subscription =
+            cx.subscribe_in(
+                &state,
+                window,
+                move |this, _, event, window, cx| match event {
+                    SliderEvent::Change(_) => cx.notify(),
+                    SliderEvent::Release(value) => {
+                        let value = f64::from(value.start());
+                        let next = if actuation {
+                            json!(schema::mm_to_raw_actuation(4.1 - value))
+                        } else {
+                            json!(value.round() as i64)
+                        };
+                        if actuation {
+                            this.apply_keyboard_actuation(next.as_u64().unwrap(), cx);
+                        } else {
+                            this.apply_keyboard_parameter(&target, next, cx);
+                        }
+                        this.sync_widget_states(window, cx);
+                    }
+                },
+            );
+        self.numeric_sliders.insert(
+            pointer.to_owned(),
+            NumericSlider {
+                state: state.clone(),
+                _sub: subscription,
+                actuation,
+            },
+        );
+        state
+    }
+
+    /// 单次写回所选键位，默认值仅在编辑时生成，已有刻度保持各自差值。
+    fn apply_keyboard_actuation(&mut self, raw: u64, cx: &mut Context<Self>) {
+        let Some(mut profile) = self.profile().cloned() else {
+            return;
+        };
+        for key in &self.kb_selected_keys {
+            let Some((entry, sub)) =
+                keyboard_visual::ensure_key_mapping(&mut profile, key, self.kb_hypershift)
+            else {
+                continue;
+            };
+            let points = &mut profile["mappings"][entry]["mapping"][sub]["actuationPoint"];
+            let previous = points.pointer("/0").and_then(Value::as_u64).unwrap_or(raw);
+            if let Some(second) = points.pointer("/1").and_then(Value::as_u64) {
+                let shifted = (i128::from(second) + i128::from(raw) - i128::from(previous))
+                    .clamp(0, 65520) as u64;
+                *points.pointer_mut("/1").unwrap() = json!(shifted);
+            }
+            *points.pointer_mut("/0").unwrap() = json!(raw);
+        }
+        self.apply_raw("", profile, cx);
+    }
+
+    pub(crate) fn set_keyboard_rapid_trigger(
+        &mut self,
+        enabled: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.commit_inline_edit(window, cx);
+        let Some(mut profile) = self.profile().cloned() else {
+            return;
+        };
+        for key in &self.kb_selected_keys {
+            if enabled {
+                if let Some((entry, sub)) =
+                    keyboard_visual::ensure_key_mapping(&mut profile, key, self.kb_hypershift)
+                {
+                    let mapping = &mut profile["mappings"][entry]["mapping"][sub];
+                    if !mapping.get("rapidTrigger").is_some_and(Value::is_object) {
+                        // 新版驱动导出通过 rapidTrigger 对象的存在表示逐键启用。
+                        mapping["rapidTrigger"] = json!({"makeSensitivity": 4, "breakSensitivity": 4, "isEnableUpStroke": false});
+                    }
+                }
+            } else if let Some((entry, _)) =
+                keyboard_visual::locate_key_mapping(&profile, key, self.kb_hypershift)
+                && let Some(mappings) = profile["mappings"][entry]["mapping"].as_array_mut()
+            {
+                for mapping in mappings {
+                    if let Some(mapping) = mapping.as_object_mut() {
+                        mapping.remove("rapidTrigger");
+                    }
+                }
+            }
+        }
+        self.apply_raw("", profile, cx);
+        self.rt_sliders.clear();
+        self.sync_widget_states(window, cx);
+    }
+
+    /// 逐键参数与 UI 指针解耦，避免新增映射或撤销后数组下标发生变化。
+    pub(crate) fn apply_keyboard_parameter(
+        &mut self,
+        pointer: &str,
+        value: Value,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((_, field)) = pointer
+            .strip_prefix("/keyboard/")
+            .and_then(|path| path.split_once("/rapidTrigger/"))
+        else {
+            self.apply_raw(pointer, value, cx);
+            return;
+        };
+        let Some(mut profile) = self.profile().cloned() else {
+            return;
+        };
+        for key in &self.kb_selected_keys {
+            let Some((entry, sub)) =
+                keyboard_visual::locate_key_mapping(&profile, key, self.kb_hypershift)
+            else {
+                continue;
+            };
+            if let Some(rt) = profile["mappings"][entry]["mapping"][sub]
+                .get_mut("rapidTrigger")
+                .and_then(Value::as_object_mut)
+            {
+                rt.insert(field.to_owned(), value.clone());
+            }
+        }
+        self.apply_raw("", profile, cx);
+    }
+
+    pub(crate) fn rapid_trigger_slider(
+        &mut self,
+        pointer: &str,
+        raw: f64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<SliderState> {
+        let position = rapid_trigger_slider_position(schema::rapid_trigger_to_mm(raw));
+        if let Some(slider) = self.rt_sliders.get(pointer) {
+            return slider.state.clone();
+        }
+
+        let state = cx.new(|_| {
+            SliderState::new()
+                .min(0.1)
+                .max(1.0)
+                .step(0.1)
+                .default_value(position)
+        });
+        let target = pointer.to_owned();
+        let subscription =
+            cx.subscribe_in(
+                &state,
+                window,
+                move |this, _, event, window, cx| match event {
+                    SliderEvent::Change(_) => cx.notify(),
+                    SliderEvent::Release(value) => {
+                        let sensitivity = rapid_trigger_sensitivity(value.start());
+                        let raw = schema::mm_to_rapid_trigger(sensitivity);
+                        this.apply_keyboard_parameter(&target, json!(raw), cx);
+                        this.sync_widget_states(window, cx);
+                    }
+                },
+            );
+        self.rt_sliders.insert(
+            pointer.to_owned(),
+            RapidSlider {
+                state: state.clone(),
+                _sub: subscription,
+            },
+        );
+        state
+    }
+
+    pub(crate) fn toggle_keyboard_key(
+        &mut self,
+        key_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.commit_inline_edit(window, cx);
+        let key_id = keyboard_visual::canonical_key(&key_id).to_owned();
+        if let Some(index) = self
+            .kb_selected_keys
+            .iter()
+            .position(|selected| keyboard_visual::canonical_key(selected) == key_id)
+        {
+            self.kb_selected_keys.remove(index);
+        } else {
+            self.kb_selected_keys.push(key_id);
+        }
+        self.sync_widget_states(window, cx);
         cx.notify();
     }
 
-    fn open_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy || self.overlay.is_some() {
+    pub(crate) fn set_keyboard_selection(
+        &mut self,
+        keys: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.commit_inline_edit(window, cx);
+        self.kb_selected_keys.clear();
+        for key in keys {
+            let key = keyboard_visual::canonical_key(&key).to_owned();
+            if !self.kb_selected_keys.contains(&key) {
+                self.kb_selected_keys.push(key);
+            }
+        }
+        self.sync_widget_states(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn set_keyboard_layer(
+        &mut self,
+        hypershift: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.commit_inline_edit(window, cx);
+        self.kb_hypershift = hypershift;
+        self.rt_sliders.clear();
+        self.numeric_sliders.clear();
+        self.sync_widget_states(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn select_profile(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy
+            || !self
+                .document
+                .as_ref()
+                .is_some_and(|doc| index < doc.current.profiles.len() && doc.selected != index)
+        {
+            return;
+        }
+        self.commit_inline_edit(window, cx);
+        let section = self.active_section;
+        let hypershift = self.kb_hypershift;
+        let selected_keys = self.kb_selected_keys.clone();
+        if let Some(doc) = self.document.as_mut()
+            && index < doc.current.profiles.len()
+            && doc.selected != index
+        {
+            doc.selected = index;
+            self.reset_view_state(window, cx);
+            if self.sections().iter().any(|item| item.id == section) {
+                self.active_section = section;
+            }
+            if self.device_kind() == DeviceKind::Keyboard {
+                self.kb_hypershift = hypershift;
+                self.kb_selected_keys = selected_keys;
+            }
+            self.focus(window, cx);
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn open_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
             return;
         }
         self.busy = true;
+        self.busy_message = Some("正在选择配置文件…");
         let picker = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -200,6 +652,7 @@ impl Editor {
             let chosen = picker.await;
             let _ = editor.update_in(window, |editor, window, cx| {
                 editor.busy = false;
+                editor.busy_message = None;
                 match chosen {
                     Ok(Ok(Some(paths))) => {
                         if let Some(path) = paths.into_iter().next() {
@@ -207,8 +660,18 @@ impl Editor {
                         }
                     }
                     Ok(Ok(None)) => {}
-                    Ok(Err(error)) => editor.report(format!("无法选择文件：{error}"), true, cx),
-                    Err(error) => editor.report(format!("文件选择已中断：{error}"), true, cx),
+                    Ok(Err(error)) => editor.notify(
+                        NotificationType::Error,
+                        format!("无法选择文件：{error}"),
+                        window,
+                        cx,
+                    ),
+                    Err(error) => editor.notify(
+                        NotificationType::Error,
+                        format!("文件选择已中断：{error}"),
+                        window,
+                        cx,
+                    ),
                 }
                 cx.notify();
             });
@@ -218,15 +681,25 @@ impl Editor {
     }
 
     fn request_open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy || self.overlay.is_some() {
+        if self.busy {
             return;
         }
         if !document::supported(&path) {
-            self.report("请选择 .synapse4 或 .json 配置文件", true, cx);
+            self.notify(
+                NotificationType::Error,
+                "请选择 .synapse4 或 .json 配置文件",
+                window,
+                cx,
+            );
         } else if self.dirty() {
-            self.show_overlay(Overlay::Confirm(Replace::Open(path)), window, cx);
+            drawers::open_unsaved_dialog(
+                cx.entity().downgrade(),
+                ReplaceAction::Open(path),
+                window,
+                cx,
+            );
         } else {
-            self.load(path, cx);
+            self.load(path, window, cx);
         }
     }
 
@@ -234,64 +707,128 @@ impl Editor {
         if self.busy {
             return false;
         }
-        if self.dirty() {
-            self.show_overlay(Overlay::Confirm(Replace::Close), window, cx);
+        if self.document.is_some() {
+            self.close_document(window, cx);
             false
         } else {
             true
         }
     }
 
-    fn save(&mut self, export: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy || self.overlay.is_some() {
+    pub fn close_document(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || self.document.is_none() {
+            return;
+        }
+        self.commit_inline_edit(window, cx);
+        if self.dirty() {
+            drawers::open_unsaved_dialog(
+                cx.entity().downgrade(),
+                ReplaceAction::CloseDocument,
+                window,
+                cx,
+            );
+        } else {
+            self.clear_document(window, cx);
+        }
+    }
+
+    fn clear_document(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.document = None;
+        self.startup_error = None;
+        self.scroll = ScrollHandle::new();
+        self.reset_view_state(window, cx);
+        self.focus(window, cx);
+        cx.notify();
+        window.refresh();
+    }
+
+    pub(crate) fn execute_replace(
+        &mut self,
+        replace: ReplaceAction,
+        save_first: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if save_first {
+            let Some(path) = self.document.as_ref().map(|d| d.path.clone()) else {
+                return;
+            };
+            if let Err(err) = self
+                .document
+                .as_mut()
+                .expect("doc checked")
+                .write(&path, true)
+            {
+                self.notify(NotificationType::Error, err, window, cx);
+                return;
+            }
+        }
+        match replace {
+            ReplaceAction::Open(path) => self.load(path, window, cx),
+            ReplaceAction::CloseDocument => self.clear_document(window, cx),
+        }
+    }
+
+    pub(crate) fn save(&mut self, export: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
             return;
         }
         let Some(document) = self.document.as_ref() else {
             return;
         };
         if !export {
-            self.write(document.path.clone(), true, cx);
+            self.write(document.path.clone(), true, window, cx);
             return;
         }
         let suggested = document.path.with_extension("synapse4");
         let directory = document
             .path
             .parent()
-            .filter(|path| !path.as_os_str().is_empty());
-        let directory = directory
+            .filter(|p| !p.as_os_str().is_empty())
             .map(std::path::Path::to_path_buf)
             .or_else(|| std::env::current_dir().ok())
             .unwrap_or_else(|| ".".into());
-        let picker = cx.prompt_for_new_path(
-            &directory,
-            suggested.file_name().and_then(|name| name.to_str()),
-        );
+        let picker =
+            cx.prompt_for_new_path(&directory, suggested.file_name().and_then(|n| n.to_str()));
         self.busy = true;
+        self.busy_message = Some("正在选择导出位置…");
         cx.spawn_in(window, async move |editor, window| {
             let chosen = picker.await;
-            let _ = editor.update_in(window, |editor, _, cx| {
+            let _ = editor.update_in(window, |editor, window, cx| {
                 editor.busy = false;
+                editor.busy_message = None;
                 match chosen {
                     Ok(Ok(Some(mut path))) => {
                         if !path
                             .extension()
-                            .is_some_and(|extension| extension.eq_ignore_ascii_case("synapse4"))
+                            .is_some_and(|e| e.eq_ignore_ascii_case("synapse4"))
                         {
                             let mut name = path.into_os_string();
                             name.push(".synapse4");
                             path = name.into();
                         }
-                        let source = &editor.document.as_ref().unwrap().path;
-                        let same = path == *source
-                            || match (path.canonicalize(), source.canonicalize()) {
-                                (Ok(path), Ok(source)) => path == source,
-                                _ => false,
-                            };
-                        editor.write(path, same, cx);
+                        if let Some(source) = editor.document.as_ref().map(|d| d.path.clone()) {
+                            let same = path == source
+                                || match (path.canonicalize(), source.canonicalize()) {
+                                    (Ok(p), Ok(s)) => p == s,
+                                    _ => false,
+                                };
+                            editor.write(path, same, window, cx);
+                        }
                     }
                     Ok(Ok(None)) => {}
-                    Ok(Err(error)) => editor.report(format!("无法选择导出位置：{error}"), true, cx),
-                    Err(error) => editor.report(format!("导出选择已中断：{error}"), true, cx),
+                    Ok(Err(err)) => editor.notify(
+                        NotificationType::Error,
+                        format!("无法选择导出位置：{err}"),
+                        window,
+                        cx,
+                    ),
+                    Err(err) => editor.notify(
+                        NotificationType::Error,
+                        format!("导出选择已中断：{err}"),
+                        window,
+                        cx,
+                    ),
                 }
                 cx.notify();
             });
@@ -300,178 +837,97 @@ impl Editor {
         cx.notify();
     }
 
-    fn write(&mut self, path: PathBuf, source: bool, cx: &mut Context<Self>) {
+    fn write(&mut self, path: PathBuf, source: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(document) = self.document.as_mut() else {
             return;
         };
         match document.write(&path, source) {
-            Ok(()) => self.report(
+            Ok(()) => self.notify(
+                NotificationType::Success,
                 format!(
-                    "{} {}",
+                    "{} {}（已重算 MD5）",
                     if source { "已保存" } else { "已导出" },
                     path.display()
                 ),
-                false,
+                window,
                 cx,
             ),
-            Err(error) => self.report(error, true, cx),
+            Err(error) => self.notify(NotificationType::Error, error, window, cx),
         }
+        cx.notify();
     }
 
-    fn apply(&mut self, path: &str, value: Value, cx: &mut Context<Self>) {
+    fn apply_raw(&mut self, path: &str, value: Value, cx: &mut Context<Self>) -> bool {
         if self.busy {
-            return;
+            return false;
         }
         if let Some(document) = &mut self.document
             && let Some(profile) = document.profile()
         {
             let mut data = profile.data.clone();
+            let linked_y = if path == "/dpi/x" {
+                let independent = self
+                    .dpi_independent
+                    .unwrap_or_else(|| data.pointer("/dpi/x") != data.pointer("/dpi/y"));
+                (!independent).then_some("/dpi/y".to_owned())
+            } else if let Some(stage_path) = path.strip_suffix("/x")
+                && stage_path.starts_with("/dpiStages/stages/")
+                && let Some(stage) = data.pointer(stage_path)
+            {
+                let independent = stage
+                    .get("independent")
+                    .and_then(Value::as_bool)
+                    .unwrap_or_else(|| stage.get("x") != stage.get("y"));
+                (!independent).then(|| format!("{stage_path}/y"))
+            } else {
+                None
+            };
             if let Some(target) = data.pointer_mut(path) {
-                *target = value;
+                *target = value.clone();
+                if let Some(y_path) = linked_y
+                    && let Some(y) = data.pointer_mut(&y_path)
+                    && y.is_number()
+                    && value.is_number()
+                {
+                    *y = value;
+                }
                 document.replace_profile(data);
-                self.message = None;
                 cx.notify();
+                return true;
             }
         }
+        false
     }
 
-    fn apply_curve(&mut self, result: Result<Value, String>, cx: &mut Context<Self>) {
-        match result {
-            Ok(value) => self.apply(CURVE_PATH, value, cx),
-            Err(error) => self.report(error, true, cx),
-        }
-    }
-
-    fn show_overlay(&mut self, overlay: Overlay, window: &mut Window, cx: &mut Context<Self>) {
-        self.drag = None;
-        self.overlay = Some(overlay);
-        self.overlay_focus.focus(window, cx);
-        cx.notify();
-    }
-
-    fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.overlay = None;
-        self.drag = None;
-        self.focus(window, cx);
-        cx.notify();
-    }
-
-    fn edit(
+    pub(crate) fn apply(
         &mut self,
-        target: Edit,
-        title: String,
-        content: String,
-        second: Option<String>,
+        path: &str,
+        value: Value,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.busy {
-            return;
-        }
-        let input = cx.new(|cx| TextInput::new(content, "", cx));
-        let second = second.map(|text| cx.new(|cx| TextInput::new(text, "", cx)));
-        self.show_overlay(
-            Overlay::Edit {
-                target,
-                title,
-                input: input.clone(),
-                second,
-                error: None,
-            },
-            window,
-            cx,
-        );
-        input.read(cx).focus_handle(cx).focus(window, cx);
-    }
-
-    fn accept(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.overlay.as_ref() {
-            Some(Overlay::Edit { input, second, .. })
-                if input.read(cx).composing()
-                    || second
-                        .as_ref()
-                        .is_some_and(|input| input.read(cx).composing()) => {}
-            Some(Overlay::Edit { .. }) => {
-                if let Err(error) = self.apply_input(window, cx) {
-                    if let Some(Overlay::Edit { error: display, .. }) = &mut self.overlay {
-                        *display = Some(error);
-                        cx.notify();
-                    }
-                }
-            }
-            Some(Overlay::Hash | Overlay::Lut) => self.cancel(window, cx),
-            _ => {}
+        if self.apply_raw(path, value, cx) {
+            self.sync_widget_states(window, cx);
         }
     }
 
-    fn apply_input(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-        let Some(Overlay::Edit {
-            target,
-            input,
-            second,
-            ..
-        }) = &self.overlay
-        else {
-            return Ok(());
-        };
-        let text = input.read(cx).text().to_owned();
-        match target {
-            Edit::Field(path) => {
-                let path = path.clone();
-                let old = self
-                    .profile()
-                    .and_then(|data| data.pointer(&path))
-                    .ok_or("配置项已不存在")?;
-                let value = if old.is_string() {
-                    Value::String(text)
-                } else {
-                    let value: Value = serde_json::from_str(&text)
-                        .map_err(|error| format!("JSON 无效：{error}"))?;
-                    if old.is_number() && !value.is_number() {
-                        return Err("请输入数字".into());
-                    }
-                    value
-                };
-                self.apply(&path, value, cx);
-            }
-            Edit::Point(index) => {
-                let index = *index;
-                let x = text
-                    .trim()
-                    .parse::<f64>()
-                    .ok()
-                    .filter(|x| x.is_finite())
-                    .ok_or("速度必须是有限数字")?;
-                let y = second
-                    .as_ref()
-                    .and_then(|input| input.read(cx).text().trim().parse::<f64>().ok())
-                    .filter(|y| y.is_finite())
-                    .ok_or("倍率必须是有限数字")?;
-                let curve = self.curve().ok_or("动态灵敏度配置已不存在")?;
-                let points = chart::points(curve);
-                let point =
-                    chart::moved(&points, index, CurvePoint { x, y }).ok_or("控制点已不存在")?;
-                self.apply_point(index, point, cx)?;
-            }
-            Edit::Find => {
-                let query = text.trim().to_lowercase();
-                let profile = self.profile().ok_or("请先打开配置文件")?;
-                if query.is_empty() {
-                    return Err("请输入字段名称".into());
-                }
-                let found = find_field(profile, "", &query).ok_or("没有匹配的字段")?;
-                let (section, path) = found;
-                self.navigate(section, path);
-            }
+    pub(crate) fn apply_curve(
+        &mut self,
+        result: Result<Value, String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(value) => self.apply(CURVE_PATH, value, window, cx),
+            Err(error) => self.notify(NotificationType::Error, error, window, cx),
         }
-        self.cancel(window, cx);
-        Ok(())
     }
 
-    fn apply_point(
+    pub(crate) fn apply_point(
         &mut self,
         index: usize,
         point: CurvePoint,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         let curve = self.curve().ok_or("动态灵敏度配置已不存在")?;
@@ -480,11 +936,16 @@ impl Editor {
         item["x"] = json!(point.x);
         item["y"] = json!(point.y);
         let value = chart::recompile(curve, items)?;
-        self.apply(CURVE_PATH, value, cx);
+        self.apply(CURVE_PATH, value, window, cx);
         Ok(())
     }
 
-    fn add_point(&mut self, point: CurvePoint, cx: &mut Context<Self>) {
+    pub(crate) fn add_point(
+        &mut self,
+        point: CurvePoint,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(curve) = self.curve() else {
             return;
         };
@@ -502,15 +963,18 @@ impl Editor {
             return;
         }
         let mut items = chart::items(curve);
-        items.insert(index, json!({ "x": spline::round2(x.clamp(min, max)), "y": spline::round2(point.y).clamp(0.1, 5.) }));
-        self.apply_curve(chart::recompile(curve, items), cx);
+        items.insert(
+            index,
+            json!({
+                "x": spline::round2(x.clamp(min, max)),
+                "y": spline::round2(point.y).clamp(0.1, 5.),
+            }),
+        );
+        self.apply_curve(chart::recompile(curve, items), window, cx);
         self.selected_point = Some(index);
     }
 
-    fn remove_point(&mut self, cx: &mut Context<Self>) {
-        if self.section != CURVE || self.overlay.is_some() {
-            return;
-        }
+    pub(crate) fn remove_point(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(curve) = self.curve() else {
             return;
         };
@@ -526,13 +990,436 @@ impl Editor {
             return;
         }
         items.remove(index);
-        self.apply_curve(chart::recompile(curve, items), cx);
+        self.apply_curve(chart::recompile(curve, items), window, cx);
         self.selected_point = None;
-        self.hover = None;
+        self.hover_point = None;
     }
 
-    fn chart_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy || self.overlay.is_some() {
+    pub(crate) fn history(&mut self, redo: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.key_capture = None;
+        if self.busy {
+            return;
+        }
+        if let Some(document) = &mut self.document {
+            let before = document.selected;
+            document.history(redo);
+            self.inline_edit = None;
+            self.selected_point = None;
+            self.hover_point = None;
+            self.drag = None;
+            if before != document.selected {
+                self.reset_view_state(window, cx);
+            } else {
+                self.sync_widget_states(window, cx);
+            }
+            cx.notify();
+        }
+    }
+
+    fn start_key_capture(
+        &mut self,
+        target: KeyCaptureTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy {
+            return;
+        }
+        self.commit_inline_edit(window, cx);
+        self.focus(window, cx);
+        let weak = cx.entity().downgrade();
+        // Intercept before shortcut dispatch so recorded keys do not invoke editor actions.
+        let subscription = cx.intercept_keystrokes(move |event, window, cx| {
+            let _ = weak.update(cx, |this, cx| {
+                if this.key_capture.is_none() || !this.focus.is_focused(window) {
+                    return;
+                }
+                cx.stop_propagation();
+                if let Some(capture) = &mut this.key_capture {
+                    if capture.finished {
+                        return;
+                    }
+                    if capture.held_key.as_deref() == Some(event.keystroke.key.as_str()) {
+                        return;
+                    }
+                    capture.held_key = Some(event.keystroke.key.clone());
+                }
+                if event.keystroke.key == "escape" {
+                    this.cancel_inline_edit(window, cx);
+                } else if let Some(key) = keyboard_competitive::recorded_key(&event.keystroke.key) {
+                    this.accept_recorded_key(key, window, cx);
+                } else {
+                    this.notify(
+                        NotificationType::Info,
+                        "请按键盘上的单个键，Esc 可取消录入",
+                        window,
+                        cx,
+                    );
+                }
+            });
+        });
+        self.key_capture = Some(KeyCapture {
+            target,
+            special_keys: keyboard_competitive::special_key_states(),
+            held_key: None,
+            finished: false,
+            _subscription: subscription,
+        });
+        cx.notify();
+    }
+
+    fn accept_recorded_key(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(capture) = &self.key_capture else {
+            return;
+        };
+        let target = capture.target.clone();
+        let result = match target {
+            KeyCaptureTarget::Replace(path) => {
+                keyboard_competitive::replace_recorded_key(self.profile(), &path, &key)
+            }
+            KeyCaptureTarget::Append(path) => {
+                keyboard_competitive::append_recorded_key(self.profile(), &path, &key)
+            }
+            KeyCaptureTarget::SnapTapPair(None) => {
+                if keyboard_competitive::snap_tap_contains(self.profile(), &key) {
+                    self.notify(
+                        NotificationType::Warning,
+                        "此键已用于 SNAP TAP 键对，请选择其他键",
+                        window,
+                        cx,
+                    );
+                } else if let Some(capture) = &mut self.key_capture {
+                    capture.target = KeyCaptureTarget::SnapTapPair(Some(key));
+                    cx.notify();
+                }
+                return;
+            }
+            KeyCaptureTarget::SnapTapPair(Some(first)) => {
+                keyboard_competitive::append_snap_tap_pair(self.profile(), &first, &key)
+            }
+        };
+        match result {
+            Ok((path, value)) => {
+                // Keep swallowing auto-repeat until release, including shortcut keys.
+                if let Some(capture) = &mut self.key_capture
+                    && capture.held_key.is_some()
+                {
+                    capture.finished = true;
+                } else {
+                    self.key_capture = None;
+                }
+                self.apply(&path, value, window, cx);
+            }
+            Err(error) => self.notify(NotificationType::Warning, error, window, cx),
+        }
+    }
+
+    pub(crate) fn render_key_recorder(
+        &self,
+        path: &str,
+        key: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        use gpui_component::button::Button;
+        let target = if key.is_some() {
+            KeyCaptureTarget::Replace(path.to_owned())
+        } else {
+            KeyCaptureTarget::Append(path.to_owned())
+        };
+        let recording = self
+            .key_capture
+            .as_ref()
+            .is_some_and(|capture| !capture.finished && capture.target == target);
+        let label = if recording {
+            "请按键…".to_owned()
+        } else {
+            key.map(schema::clean_key_name)
+                .unwrap_or_else(|| "+ 添加按键".into())
+        };
+        div()
+            .flex_none()
+            .child(
+                Button::new(format!("record-key-{path}"))
+                    .label(label)
+                    .small()
+                    .outline()
+                    .when(recording, |button| {
+                        button
+                            .border_color(rgb(theme::RAZER_GREEN))
+                            .text_color(rgb(theme::RAZER_GREEN))
+                    })
+                    .tooltip(if recording {
+                        "按下单个键完成录入，Esc 或点击其他位置取消".to_owned()
+                    } else {
+                        format!(
+                            "点击后按键录入{}",
+                            key.map(|key| format!(" · {key}")).unwrap_or_default()
+                        )
+                    })
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.start_key_capture(target.clone(), window, cx);
+                    })),
+            )
+            .into_any_element()
+    }
+
+    pub(crate) fn render_snap_tap_add(&self, cx: &mut Context<Self>) -> AnyElement {
+        use gpui_component::button::{Button, ButtonVariants as _};
+        let label = match self
+            .key_capture
+            .as_ref()
+            .filter(|capture| !capture.finished)
+            .map(|capture| &capture.target)
+        {
+            Some(KeyCaptureTarget::SnapTapPair(None)) => "请按第一个键 · Esc 取消".to_owned(),
+            Some(KeyCaptureTarget::SnapTapPair(Some(first))) => {
+                format!("已录入 {} · 请按第二个键", schema::clean_key_name(first))
+            }
+            _ => "+ 新增键对".to_owned(),
+        };
+        Button::new("st-add")
+            .label(label)
+            .small()
+            .ghost()
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.start_key_capture(KeyCaptureTarget::SnapTapPair(None), window, cx);
+            }))
+            .into_any_element()
+    }
+
+    /// 内联数值/文本编辑：点击展示值切换为 `gpui-component::Input`，回车或失焦自动校验写回。
+    pub(crate) fn start_inline_edit(
+        &mut self,
+        path: String,
+        initial: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.key_capture = None;
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(initial));
+        input.update(cx, |s, cx| s.focus(window, cx));
+        let sub = cx.subscribe_in(&input, window, |this, _, event, window, cx| match event {
+            InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                this.commit_inline_edit(window, cx);
+            }
+            _ => {}
+        });
+        self.inline_edit = Some(InlineEdit {
+            path,
+            input,
+            _sub: sub,
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn cancel_inline_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let capturing = self.key_capture.take().is_some();
+        if self.inline_edit.take().is_some() || capturing {
+            self.focus(window, cx);
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn commit_inline_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(edit) = self.inline_edit.take() else {
+            return;
+        };
+        let raw = edit.input.read(cx).value().to_string();
+        let path = edit.path;
+
+        // 修改动态曲线控制点 X/Y 时同步按单调三次样条重算 250 点 LUT
+        if let Some(rest) = path.strip_prefix("/dynamicSensitivity/points/") {
+            let mut parts = rest.split('/');
+            if let (Some(idx_s), Some(axis)) = (parts.next(), parts.next())
+                && let Ok(idx) = idx_s.parse::<usize>()
+                && let Ok(num) = raw.trim().parse::<f64>()
+                && num.is_finite()
+                && let Some(curve) = self.curve()
+            {
+                let pts = chart::points(curve);
+                if let Some(&old) = pts.get(idx) {
+                    let target = if axis == "x" {
+                        CurvePoint { x: num, y: old.y }
+                    } else {
+                        CurvePoint { x: old.x, y: num }
+                    };
+                    if let Some(clamped) = chart::moved(&pts, idx, target)
+                        && let Err(err) = self.apply_point(idx, clamped, window, cx)
+                    {
+                        self.notify(NotificationType::Error, err, window, cx);
+                    }
+                }
+            }
+            cx.notify();
+            return;
+        }
+
+        let Some(old) = self.profile().and_then(|p| p.pointer(&path)).cloned() else {
+            return;
+        };
+        let parsed = if old.is_string() {
+            Ok(Value::String(raw))
+        } else {
+            serde_json::from_str::<Value>(raw.trim())
+                .map_err(|err| format!("输入无效：{err}"))
+                .and_then(|v| {
+                    if old.is_number() && !v.is_number() {
+                        Err("请输入有效数字".into())
+                    } else {
+                        Ok(v)
+                    }
+                })
+        };
+        match parsed {
+            Ok(val) => self.apply(&path, val, window, cx),
+            Err(err) => self.notify(NotificationType::Error, err, window, cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn render_inline_or_value(
+        &mut self,
+        path: &str,
+        display: String,
+        raw_initial: String,
+        width: Pixels,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if let Some(edit) = &self.inline_edit
+            && edit.path == path
+        {
+            return div()
+                .flex_shrink_0()
+                .w(width)
+                .max_w(width)
+                .min_w_0()
+                .overflow_hidden()
+                .child(Input::new(&edit.input).xsmall())
+                .into_any_element();
+        }
+        let target_path = path.to_owned();
+        div()
+            .id(format!("inline-val-{path}"))
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .justify_center()
+            .w(width)
+            .max_w(width)
+            .min_w_0()
+            .h(px(26.))
+            .px_2()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .rounded(px(4.))
+            .bg(rgb(theme::BG_CONTROL))
+            .border_1()
+            .border_color(rgb(theme::BORDER_STRONG))
+            .font_family("Cascadia Mono")
+            .text_size(px(11.5))
+            .text_color(rgb(theme::TEXT_PRIMARY))
+            .cursor_pointer()
+            .hover(|s| s.border_color(rgb(theme::RAZER_GREEN)))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.start_inline_edit(target_path.clone(), raw_initial.clone(), window, cx);
+            }))
+            .child(display)
+            .into_any_element()
+    }
+
+    /// 切换顶部模块分页，每次从页面顶部开始显示。
+    pub(crate) fn select_section(
+        &mut self,
+        id: SectionId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.key_capture = None;
+        if self.active_section == id {
+            return;
+        }
+        self.commit_inline_edit(window, cx);
+        self.active_section = id;
+        self.scroll = ScrollHandle::new();
+        self.highlight_path = None;
+        self.drag = None;
+        self.plot.set(None);
+        self.focus(window, cx);
+        cx.notify();
+    }
+
+    /// 全局搜索切换到字段所属分页，并恢复目标键位、层与折叠区的可见状态。
+    pub(crate) fn jump_to_pointer(
+        &mut self,
+        top_key: &str,
+        pointer: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.commit_inline_edit(window, cx);
+        let Some(profile) = self.profile() else {
+            return;
+        };
+        let target_sec =
+            device::section_for_pointer(self.device_kind(), top_key, &pointer, profile);
+        let target_key = pointer
+            .strip_prefix("/mappings/")
+            .and_then(|rest| rest.split('/').next())
+            .and_then(|index| index.parse::<usize>().ok())
+            .and_then(|index| profile.get("mappings")?.get(index))
+            .and_then(|entry| {
+                Some((
+                    entry.get("inputID")?.as_str()?.to_owned(),
+                    entry
+                        .get("isHyperShift")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                ))
+            });
+        let sections = self.sections();
+        if sections.iter().any(|section| section.id == target_sec) {
+            self.select_section(target_sec, window, cx);
+            self.scroll = ScrollHandle::new();
+        }
+        if matches!(
+            target_sec,
+            SectionId::KeyboardTrigger | SectionId::KeyboardCustom
+        ) && let Some((key_id, hypershift)) = target_key
+        {
+            self.kb_hypershift = hypershift;
+            self.set_keyboard_selection(vec![key_id], window, cx);
+        }
+        if matches!(top_key, "isEnableKeyboardKeys" | "isGamepadOverride") {
+            self.kb_gamepad_expanded = true;
+        }
+        if pointer.starts_with("/dynamicSensitivity/points/") {
+            self.curve_expanded = true;
+        }
+        self.highlight_path = Some(pointer.clone());
+        let timer = cx.background_executor().clone();
+        cx.spawn_in(window, async move |editor, window| {
+            timer.timer(Duration::from_millis(1600)).await;
+            let _ = editor.update_in(window, |ed, _, cx| {
+                if ed.highlight_path.as_deref() == Some(pointer.as_str()) {
+                    ed.highlight_path = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub(crate) fn chart_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy {
             return;
         }
         let (Some(plot), Some(curve)) = (self.plot.get(), self.curve()) else {
@@ -554,15 +1441,17 @@ impl Editor {
                 plot,
             });
         } else if event.click_count == 2 && plot.bounds.contains(&event.position) {
-            self.add_point(plot.sample(event.position), cx);
+            self.add_point(plot.sample(event.position), window, cx);
         }
         cx.notify();
     }
 
-    fn chart_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if self.overlay.is_some() {
-            return;
-        }
+    pub(crate) fn chart_move(
+        &mut self,
+        event: &MouseMoveEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(drag) = &mut self.drag {
             let offset = event.position - drag.cursor;
             if f32::from(offset.x).abs().max(f32::from(offset.y).abs()) < 3.
@@ -571,1708 +1460,293 @@ impl Editor {
                 return;
             }
             let delta = drag.plot.sample(drag.plot.screen(drag.original) + offset);
-            if let Some(next) = chart::moved(&drag.preview, drag.index, delta) {
+            if let Some(next) = chart::moved(&drag.preview, drag.index, delta)
+                && next != drag.preview[drag.index]
+            {
                 drag.preview[drag.index] = next;
-                self.hover = Some(drag.index);
+                self.hover_point = Some(drag.index);
                 cx.notify();
             }
         } else if let (Some(plot), Some(curve)) = (self.plot.get(), self.curve()) {
             let hover = plot.hit(&chart::points(curve), event.position);
-            if self.hover != hover {
-                self.hover = hover;
+            if self.hover_point != hover {
+                self.hover_point = hover;
                 cx.notify();
             }
         }
     }
 
-    fn chart_up(&mut self, event: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn chart_up(
+        &mut self,
+        _event: &MouseUpEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(drag) = self.drag.take() else {
             return;
         };
         let point = drag.preview[drag.index];
         if point != drag.original {
-            if let Err(error) = self.apply_point(drag.index, point, cx) {
-                self.report(error, true, cx);
+            if let Err(error) = self.apply_point(drag.index, point, window, cx) {
+                self.notify(NotificationType::Error, error, window, cx);
             }
-        } else if drag.plot.hit(&drag.preview, event.position) == Some(drag.index) {
-            self.edit(
-                Edit::Point(drag.index),
-                format!("控制点 {}", drag.index + 1),
-                point.x.to_string(),
-                Some(point.y.to_string()),
-                window,
-                cx,
-            );
+        } else {
+            self.curve_expanded = true;
         }
         cx.notify();
     }
 
-    fn history(&mut self, redo: bool, cx: &mut Context<Self>) {
-        if self.overlay.is_some() || self.busy {
-            return;
-        }
-        if let Some(document) = &mut self.document {
-            let before = document.selected;
-            document.history(redo);
-            if before != document.selected {
-                self.reset_location();
-            }
-            self.selected_point = None;
-            self.hover = None;
-            self.drag = None;
-            cx.notify();
-        }
-    }
-
-    fn on_open(&mut self, _: &Open, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_picker(window, cx);
-    }
-
-    fn on_save(&mut self, _: &Save, window: &mut Window, cx: &mut Context<Self>) {
-        if self.document.is_some() {
-            self.save(false, window, cx);
-        } else {
-            self.open_picker(window, cx);
-        }
-    }
-
-    fn on_export(&mut self, _: &Export, window: &mut Window, cx: &mut Context<Self>) {
-        self.save(true, window, cx);
-    }
-
-    fn on_undo(&mut self, _: &Undo, _: &mut Window, cx: &mut Context<Self>) {
-        self.history(false, cx);
-    }
-
-    fn on_redo(&mut self, _: &Redo, _: &mut Window, cx: &mut Context<Self>) {
-        self.history(true, cx);
-    }
-
-    fn on_find(&mut self, _: &Find, window: &mut Window, cx: &mut Context<Self>) {
-        if self.profile().is_some() {
-            self.edit(
-                Edit::Find,
-                "查找配置项".into(),
-                String::new(),
-                None,
-                window,
-                cx,
-            );
-        }
-    }
-
-    fn on_accept(&mut self, _: &Accept, window: &mut Window, cx: &mut Context<Self>) {
-        self.accept(window, cx);
-    }
-
-    fn on_cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
-        if self.overlay.is_some() {
-            self.cancel(window, cx);
-        }
-    }
-
-    fn on_remove_point(&mut self, _: &RemovePoint, _: &mut Window, cx: &mut Context<Self>) {
-        self.remove_point(cx);
-    }
-
-    fn on_next_focus(&mut self, _: &NextFocus, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus_next(cx);
-    }
-
-    fn on_previous_focus(
+    fn render_section_body(
         &mut self,
-        _: &PreviousFocus,
+        section: &DeckSection,
+        kind: DeviceKind,
+        profile: &Value,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        window.focus_prev(cx);
-    }
-
-    fn confirm_replace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Overlay::Confirm(replace)) = self.overlay.take() else {
-            return;
-        };
-        match replace {
-            Replace::Open(path) => self.load(path, cx),
-            Replace::Close => window.remove_window(),
-        }
-    }
-
-    fn save_then_replace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Overlay::Confirm(replace)) = self.overlay.take() else {
-            return;
-        };
-        if let Some(document) = self.document.as_ref() {
-            let path = document.path.clone();
-            match self
-                .document
-                .as_mut()
-                .expect("document checked above")
-                .write(&path, true)
-            {
-                Ok(()) => match replace {
-                    Replace::Open(path) => self.load(path, cx),
-                    Replace::Close => window.remove_window(),
-                },
-                Err(error) => self.report(error, true, cx),
-            }
-        }
-    }
-
-    fn discard_then_replace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.confirm_replace(window, cx);
-    }
-
-    fn render_titlebar(&mut self, _cx: &mut Context<Self>) -> AnyElement {
-        let dirty = self.dirty();
-        let title = div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .min_w_0()
-            .child(
-                div()
-                    .text_size(px(13.))
-                    .text_color(rgb(theme::TEXT))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child("synapse4-editor"),
-            )
-            .child(
-                div()
-                    .text_size(px(13.))
-                    .text_color(rgb(theme::MUTED))
-                    .child("配置编辑器"),
-            );
-        let left = div()
-            .flex()
-            .flex_1()
-            .items_center()
-            .gap(px(9.))
-            .min_w_0()
-            .h_full()
-            .px_3()
-            .window_control_area(WindowControlArea::Drag)
-            .child(brand_mark())
-            .child(title)
-            .when(dirty, |titlebar| {
-                titlebar.child(
-                    div()
-                        .ml_2()
-                        .rounded(px(5.))
-                        .bg(rgb(0xffeed3))
-                        .px_2()
-                        .py_1()
-                        .text_size(px(10.))
-                        .text_color(rgb(0x865300))
-                        .child("未保存"),
-                )
-            });
-        let controls = div()
-            .flex()
-            .items_center()
-            .h_full()
-            .flex_none()
-            .child(window_control("minimize", "−", WindowControlArea::Min))
-            .child(window_control("maximize", "□", WindowControlArea::Max))
-            .child(window_control("close", "×", WindowControlArea::Close));
-        div()
-            .w_full()
-            .min_w_0()
-            .justify_between()
-            .flex()
-            .items_center()
-            .h(px(38.))
-            .border_b_1()
-            .border_color(rgb(theme::LINE))
-            .bg(rgb(theme::TITLEBAR))
-            .child(left)
-            .child(controls)
-            .into_any_element()
-    }
-
-    fn render_toolbar(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let has_document = self.document.is_some();
-        let dirty = self.dirty();
-        let file_name = self
-            .document
-            .as_ref()
-            .and_then(|document| document.path.file_name())
-            .and_then(|name| name.to_str())
-            .unwrap_or("未打开配置")
-            .to_owned();
-        let left = div()
-            .w_full()
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(
-                theme::button("open-file", "打开配置", false)
-                    .on_click(cx.listener(|this, _, window, cx| this.open_picker(window, cx))),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(div().size(px(7.)).rounded_full().bg(rgb(if dirty {
-                        0x9a6300
-                    } else if has_document {
-                        theme::GREEN
-                    } else {
-                        theme::LINE
-                    })))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .text_size(px(12.))
-                            .text_color(rgb(theme::MUTED))
-                            .child(file_name),
-                    ),
-            );
-        let actions = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .flex_none()
-            .child(
-                theme::button("save-file", "保存", has_document && dirty).on_click(cx.listener(
-                    |this, _, window, cx| {
-                        if this.document.is_some() {
-                            this.save(false, window, cx);
-                        } else {
-                            this.open_picker(window, cx);
-                        }
-                    },
-                )),
-            )
-            .child(
-                theme::button("export-file", "导出", false)
-                    .on_click(cx.listener(|this, _, window, cx| this.save(true, window, cx)))
-                    .when(!has_document, |button| button.opacity(0.45)),
-            )
-            .child(div().w(px(1.)).h(px(24.)).mx_1().bg(rgb(theme::LINE)))
-            .child(
-                theme::button("undo", "撤销", false)
-                    .on_click(cx.listener(|this, _, _, cx| this.history(false, cx)))
-                    .when(!has_document, |button| button.opacity(0.45)),
-            )
-            .child(
-                theme::button("redo", "重做", false)
-                    .on_click(cx.listener(|this, _, _, cx| this.history(true, cx)))
-                    .when(!has_document, |button| button.opacity(0.45)),
-            )
-            .child(theme::button("find", "查找", false).on_click(cx.listener(
-                |this, _, window, cx| {
-                    if this.profile().is_some() {
-                        this.edit(
-                            Edit::Find,
-                            "查找配置项".into(),
-                            String::new(),
-                            None,
-                            window,
-                            cx,
-                        );
-                    }
-                },
-            )));
-        div()
-            .w_full()
-            .min_w_0()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .h(px(50.))
-            .px_4()
-            .border_b_1()
-            .border_color(rgb(theme::LINE))
-            .bg(rgb(theme::TITLEBAR))
-            .child(left)
-            .child(actions)
-            .into_any_element()
-    }
-
-    fn render_sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let mut sidebar = div()
-            .id("sidebar-scroll")
-            .flex()
-            .flex_col()
-            .w(px(220.))
-            .h_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.sidebar_scroll)
-            .px_3()
-            .py_4()
-            .border_r_1()
-            .border_color(rgb(theme::LINE))
-            .bg(rgb(theme::SIDEBAR));
-        if let Some(document) = self.document.as_ref() {
-            let selected = document.selected;
-            let profiles = document
-                .current
-                .profiles
-                .iter()
-                .enumerate()
-                .map(|(index, profile)| {
-                    let active = selected == index;
-                    theme::button(format!("profile-{index}"), profile_name(profile), active)
-                        .w_full()
-                        .justify_start()
-                        .h(px(38.))
-                        .px_3()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if this.busy || this.overlay.is_some() {
-                                return;
-                            }
-                            if let Some(document) = this.document.as_mut() {
-                                if index < document.current.profiles.len() {
-                                    document.selected = index;
-                                    this.reset_location();
-                                    cx.notify();
-                                }
-                            }
-                        }))
-                })
-                .collect::<Vec<_>>();
-            sidebar = sidebar
-                .child(sidebar_heading("当前设备"))
-                .child(
-                    div()
-                        .px_2()
-                        .py_2()
-                        .mb_4()
-                        .child(div().text_size(px(13.)).text_color(rgb(theme::TEXT)).child(
-                            if document.current.device_name.trim().is_empty() {
-                                "Synapse 4 设备".to_owned()
-                            } else {
-                                document.current.device_name.clone()
-                            },
-                        ))
-                        .child(
-                            div()
-                                .mt_1()
-                                .text_size(px(10.))
-                                .text_color(rgb(theme::MUTED))
-                                .child(document.current.category.to_uppercase()),
-                        ),
-                )
-                .child(sidebar_heading("配置方案"))
-                .child(div().flex().flex_col().gap_1().mb_5().children(profiles))
-                .child(sidebar_heading("编辑分类"));
-            let sections = SECTIONS
-                .iter()
-                .enumerate()
-                .map(|(index, section)| {
-                    let active = self.section == index;
-                    let count = self
-                        .profile()
-                        .map(|profile| {
-                            field::entries(profile)
-                                .into_iter()
-                                .filter(|(key, value)| field::section(key, value) == index)
-                                .count()
-                        })
-                        .unwrap_or(0);
-                    div()
-                        .id(format!("section-{index}"))
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .w_full()
-                        .h(px(34.))
-                        .px_3()
-                        .rounded(px(7.))
-                        .bg(rgb(if active {
-                            theme::SELECTED
-                        } else {
-                            theme::SIDEBAR
-                        }))
-                        .text_size(px(12.))
-                        .text_color(rgb(if active { theme::GREEN } else { theme::MUTED }))
-                        .cursor_pointer()
-                        .hover(|style| style.bg(rgb(theme::RAISED)))
-                        .child(div().size(px(6.)).rounded_full().bg(rgb(if active {
-                            theme::GREEN
-                        } else {
-                            theme::LINE
-                        })))
-                        .child(div().flex_1().child(*section))
-                        .child(
-                            div()
-                                .text_size(px(10.))
-                                .text_color(rgb(theme::MUTED))
-                                .child(count.to_string()),
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.navigate(index, String::new());
-                            cx.notify();
-                        }))
-                })
-                .collect::<Vec<_>>();
-            sidebar = sidebar.child(div().flex().flex_col().gap_1().children(sections));
-
-            let file_name = document
-                .path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("配置文件")
-                .to_owned();
-            sidebar = sidebar.child(div().flex_1()).child(
-                div()
-                    .border_t_1()
-                    .border_color(rgb(theme::LINE))
-                    .pt_3()
-                    .child(sidebar_heading("文件"))
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .text_color(rgb(theme::TEXT))
-                            .child(file_name),
-                    )
-                    .child(
-                        div()
-                            .mt_1()
-                            .text_size(px(10.))
-                            .text_color(rgb(theme::MUTED))
-                            .child(if document.dirty() {
-                                "有未保存的修改"
-                            } else {
-                                "所有更改均已保存"
-                            }),
-                    ),
-            );
-        } else {
-            sidebar = sidebar.child(sidebar_heading("快速开始"))
-                .child(div().flex().flex_col().gap_2().mt_2()
-                    .child(div().text_size(px(12.)).text_color(rgb(theme::MUTED))
-                        .child("打开 `.synapse4` 或 `.json` 文件后，配置分类和编辑工具会显示在这里。")))
-                .child(div().flex_1())
-                .child(theme::button("open-from-sidebar", "选择配置文件", true)
-                    .w_full().on_click(cx.listener(|this, _, window, cx| this.open_picker(window, cx))));
-        }
-        sidebar.into_any_element()
-    }
-
-    fn render_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let is_curve = self.section == CURVE;
-        let Some(profile) = self.profile().cloned() else {
-            return div()
-                .flex_1()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .bg(rgb(theme::BG))
-                .child(brand_mark_large())
-                .child(
-                    div()
-                        .mt_5()
-                        .text_size(px(21.))
-                        .text_color(rgb(theme::TEXT))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child("开始编辑设备配置"),
-                )
-                .child(
-                    div()
-                        .mt_2()
-                        .text_size(px(13.))
-                        .text_color(rgb(theme::MUTED))
-                        .child("选择一个 Synapse 4 配置文件，在原生编辑器中调整设备参数。"),
-                )
-                .child(
-                    theme::button("open-empty-state", "打开配置文件", true)
-                        .mt_6()
-                        .on_click(cx.listener(|this, _, window, cx| this.open_picker(window, cx))),
-                )
-                .into_any_element();
-        };
-        let section_title = SECTIONS.get(self.section).copied().unwrap_or("其他配置");
-        let section_path = self.path.clone();
-        let content = if is_curve {
-            self.render_curve(&profile, window, cx)
-        } else {
-            self.render_section_fields(&profile, cx)
-        };
-        let mut header = div().flex().items_end().justify_between().mb_5().child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(
-                    div()
-                        .text_size(px(22.))
-                        .text_color(rgb(theme::TEXT))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child(section_title),
-                )
-                .child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(rgb(theme::MUTED))
-                        .child(if is_curve {
-                            "曲线直接反映输入速度到传感器倍率的映射".to_owned()
-                        } else if section_path.is_empty() {
-                            "配置字段".to_string()
-                        } else {
-                            section_path.clone()
-                        }),
-                ),
-        );
-        if is_curve {
-            header = header.mb_3().flex_none();
-        }
-        if is_curve && self.curve().is_some() {
-            header = header.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        theme::button("curve-hash", "MD5 校验", false).on_click(cx.listener(
-                            |this, _, window, cx| this.show_overlay(Overlay::Hash, window, cx),
-                        )),
-                    )
-                    .child(
-                        theme::button("curve-lut", "采样表", false).on_click(cx.listener(
-                            |this, _, window, cx| this.show_overlay(Overlay::Lut, window, cx),
-                        )),
-                    ),
-            );
-        }
-        let body = div()
-            .id("workspace-scroll")
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .px_6()
-            .py_5()
-            .when(is_curve, |body| {
-                body.flex().flex_col().overflow_hidden().py_3()
-            })
-            .when(!is_curve, |body| {
-                body.overflow_y_scroll().track_scroll(&self.scroll)
-            })
-            .child(header)
-            .child(content);
-        let status = self.message.as_ref().map(|(message, error)| {
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_6()
-                .h(px(31.))
-                .border_t_1()
-                .border_color(rgb(theme::LINE))
-                .bg(rgb(theme::SIDEBAR))
-                .text_size(px(11.))
-                .text_color(rgb(if *error { theme::ERROR } else { theme::GREEN }))
-                .child(if *error { "!" } else { "✓" })
-                .child(message.clone())
-        });
-        let doc_status = self.document.as_ref().map(|document| {
-            let profile_count = document.current.profiles.len();
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .h(px(28.))
-                .px_6()
-                .bg(rgb(theme::BG))
-                .text_size(px(10.))
-                .text_color(rgb(theme::MUTED))
-                .child(format!("{} 个配置方案", profile_count))
-                .child(if self.dirty() {
-                    "未保存"
-                } else {
-                    "已同步"
-                })
-        });
-        let _ = window;
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .bg(rgb(theme::BG))
-            .child(body)
-            .when_some(status, |element, status| element.child(status))
-            .when_some(doc_status, |element, status| element.child(status))
-            .into_any_element()
-    }
-
-    fn render_section_fields(&mut self, profile: &Value, cx: &mut Context<Self>) -> AnyElement {
-        let mut fields = Vec::new();
-        for (key, value) in field::entries(profile) {
-            if field::section(&key, value) == self.section {
-                let path = field::child_path("", &key);
-                fields.push(self.render_field(&key, value, &path, 0, cx));
-            }
-        }
-        if fields.is_empty() {
-            return div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .min_h(px(220.))
-                .text_size(px(12.))
-                .text_color(rgb(theme::MUTED))
-                .child("此分类下没有配置项")
-                .into_any_element();
-        }
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .children(fields)
-            .into_any_element()
-    }
-
-    fn render_field(
-        &mut self,
-        key: &str,
-        value: &Value,
-        path: &str,
-        depth: usize,
-        cx: &mut Context<Self>,
-    ) -> gpui::Div {
-        if key == "customSensorAccelerations" {
-            let samples = value.as_array().map_or(0, Vec::len);
-            return div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .px_4()
-                .py_3()
-                .rounded(px(8.))
-                .border_1()
-                .border_color(rgb(theme::LINE))
-                .bg(rgb(theme::SURFACE))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(rgb(theme::TEXT))
-                                .child(field::label(key).to_owned()),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(10.))
-                                .text_color(rgb(theme::MUTED))
-                                .child(format!("{samples} 个采样点，由曲线控制点自动生成")),
-                        ),
-                )
-                .child(
-                    theme::button("open-lut-table", "查看采样表", false).on_click(cx.listener(
-                        |this, _, window, cx| this.show_overlay(Overlay::Lut, window, cx),
-                    )),
-                );
-        }
-        match value {
-            Value::Bool(enabled) => {
-                let enabled = *enabled;
-                let target = path.to_owned();
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .px_4()
-                    .py_3()
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(rgb(theme::LINE))
-                    .bg(rgb(theme::SURFACE))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(rgb(theme::TEXT))
-                                    .child(field::label(key).to_owned()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(10.))
-                                    .text_color(rgb(theme::MUTED))
-                                    .child(key.to_owned()),
-                            ),
-                    )
-                    .child(theme::toggle(format!("toggle-{path}"), enabled).on_click(
-                        cx.listener(move |this, _, _, cx| this.apply(&target, json!(!enabled), cx)),
-                    ))
-            }
-            Value::Object(items) if !items.is_empty() => {
-                let children = items
-                    .iter()
-                    .map(|(child_key, child_value)| {
-                        let child_path = field::child_path(path, child_key);
-                        self.render_field(child_key, child_value, &child_path, depth + 1, cx)
-                    })
-                    .collect::<Vec<_>>();
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .px_1()
-                            .pb_1()
-                            .child(div().size(px(6.)).rounded_full().bg(rgb(theme::GREEN)))
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .text_color(rgb(theme::TEXT))
-                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                    .child(field::label(key).to_owned()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(10.))
-                                    .text_color(rgb(theme::MUTED))
-                                    .child(format!("{} 项", items.len())),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .pl(px(if depth == 0 { 0. } else { 12. }))
-                            .children(children),
-                    )
-            }
-            Value::Array(items) if items.is_empty() => div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .px_4()
-                .py_3()
-                .rounded(px(8.))
-                .border_1()
-                .border_color(rgb(theme::LINE))
-                .bg(rgb(theme::SURFACE))
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(rgb(theme::TEXT))
-                        .child(field::label(key).to_owned()),
-                )
-                .child(
-                    div()
-                        .text_size(px(10.))
-                        .text_color(rgb(theme::MUTED))
-                        .child("空列表"),
-                ),
-            Value::Array(items) if key == "points" => div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .px_4()
-                .py_3()
-                .rounded(px(8.))
-                .border_1()
-                .border_color(rgb(theme::LINE))
-                .bg(rgb(theme::SURFACE))
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(rgb(theme::TEXT))
-                        .child(field::label(key).to_owned()),
-                )
-                .child(
-                    div()
-                        .text_size(px(10.))
-                        .text_color(rgb(theme::MUTED))
-                        .child(format!("{} 个控制点", items.len())),
-                ),
-            Value::Array(items) if items.len() <= 12 => {
-                let children = items
-                    .iter()
-                    .enumerate()
-                    .map(|(index, child_value)| {
-                        let child_path = field::child_path(path, &index.to_string());
-                        self.render_field(
-                            &index.to_string(),
-                            child_value,
-                            &child_path,
-                            depth + 1,
-                            cx,
-                        )
-                    })
-                    .collect::<Vec<_>>();
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .px_1()
-                            .pb_1()
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .text_color(rgb(theme::TEXT))
-                                    .child(field::label(key).to_owned()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(10.))
-                                    .text_color(rgb(theme::MUTED))
-                                    .child(format!("{} 项", items.len())),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .pl(px(12.))
-                            .children(children),
-                    )
-            }
-            Value::Array(items) => div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .px_4()
-                .py_3()
-                .rounded(px(8.))
-                .border_1()
-                .border_color(rgb(theme::LINE))
-                .bg(rgb(theme::SURFACE))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(rgb(theme::TEXT))
-                                .child(field::label(key).to_owned()),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(10.))
-                                .text_color(rgb(theme::MUTED))
-                                .child("较长列表以摘要形式展示"),
-                        ),
-                )
-                .child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(rgb(theme::MUTED))
-                        .child(format!("{} 项", items.len())),
-                ),
-            Value::Object(_) => div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .px_4()
-                .py_3()
-                .rounded(px(8.))
-                .border_1()
-                .border_color(rgb(theme::LINE))
-                .bg(rgb(theme::SURFACE))
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(rgb(theme::TEXT))
-                        .child(field::label(key).to_owned()),
-                )
-                .child(
-                    div()
-                        .text_size(px(10.))
-                        .text_color(rgb(theme::MUTED))
-                        .child("空对象"),
-                ),
-            _ => {
-                let current = if value.is_string() {
-                    value.as_str().unwrap_or_default().to_owned()
-                } else {
-                    value.to_string()
-                };
-                let target = path.to_owned();
-                let title = field::label(key).to_owned();
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_4()
-                    .px_4()
-                    .py_3()
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(rgb(theme::LINE))
-                    .bg(rgb(theme::SURFACE))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(rgb(theme::TEXT))
-                                    .child(field::label(key).to_owned()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(10.))
-                                    .text_color(rgb(theme::MUTED))
-                                    .child(key.to_owned()),
-                            ),
-                    )
-                    .child(
-                        theme::button(format!("edit-{path}"), current.clone(), false)
-                            .max_w(px(420.))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.edit(
-                                    Edit::Field(target.clone()),
-                                    title.clone(),
-                                    current.clone(),
-                                    None,
-                                    window,
-                                    cx,
-                                );
-                            })),
-                    )
-            }
-        }
-    }
-
-    fn render_curve(
-        &mut self,
-        profile: &Value,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
     ) -> AnyElement {
-        let Some(curve) = profile.pointer(CURVE_PATH) else {
-            return div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .min_h(px(240.))
-                .text_size(px(12.))
-                .text_color(rgb(theme::MUTED))
-                .child("此配置没有动态灵敏度曲线")
-                .into_any_element();
-        };
-        let points = self
-            .drag
-            .as_ref()
-            .map(|drag| drag.preview.clone())
-            .unwrap_or_else(|| chart::points(curve));
-        let reference = Vec::new();
-        let paint_points = points.clone();
-        let (x_max, y_max) = chart::extents(&points, &reference);
-        let selected = self.selected_point;
-        let hover = self.hover;
-        let plot_cell = self.plot.clone();
-        let mode = chart::mode(curve);
-        let items = chart::items(curve);
-        let status = curve.get("state").and_then(Value::as_u64).unwrap_or(0) == 1;
-        let hovered = self.hover.and_then(|index| points.get(index).copied());
-        let detail = hovered.map_or_else(
-            || "悬浮控制点查看坐标，拖动即可调整".to_string(),
-            |point| format!("X 速度  {:.2}     Y 倍率  {:.2}×", point.x, point.y),
-        );
-        let can_edit = mode == MODE_CUSTOM;
-        let chart_area = div()
-            .relative()
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .rounded(px(10.))
-            .border_1()
-            .border_color(rgb(theme::LINE))
-            .bg(rgb(theme::SURFACE))
-            .on_mouse_down(MouseButton::Left, cx.listener(Self::chart_down))
-            .on_mouse_move(cx.listener(Self::chart_move))
-            .on_mouse_up(MouseButton::Left, cx.listener(Self::chart_up))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::chart_up))
-            .child(
-                canvas(
-                    move |bounds, _, _| {
-                        let plot = Plot::new(bounds, x_max, y_max);
-                        plot_cell.set(Some(plot));
-                        plot
-                    },
-                    move |_, plot, window, _| {
-                        chart::paint(plot, &paint_points, &reference, selected, hover, window)
-                    },
-                )
-                .size_full(),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .left_3()
-                    .top_2()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .rounded_full()
-                            .bg(rgb(theme::RAISED))
-                            .px_2()
-                            .py_1()
-                            .text_size(px(9.))
-                            .text_color(rgb(theme::MUTED))
-                            .child(if can_edit {
-                                "CUSTOM CURVE"
-                            } else {
-                                "PRESET CURVE"
-                            }),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(10.))
-                            .text_color(rgb(theme::MUTED))
-                            .child(format!("{} 个控制点", points.len())),
-                    ),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .bottom_2()
-                    .left_3()
-                    .right_3()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text_size(px(10.))
-                            .text_color(rgb(theme::MUTED))
-                            .child("速度"),
-                    )
-                    .child(
-                        div()
-                            .rounded(px(6.))
-                            .border_1()
-                            .border_color(rgb(theme::LINE))
-                            .bg(rgb(theme::BG))
-                            .px_2()
-                            .py_1()
-                            .text_size(px(10.))
-                            .text_color(rgb(theme::TEXT))
-                            .child(detail),
-                    ),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .left_3()
-                    .top(px(48.))
-                    .text_size(px(10.))
-                    .text_color(rgb(theme::MUTED))
-                    .child("倍率"),
-            );
-
-        let modes = [(0, "经典"), (1, "自然"), (2, "跳跃"), (3, "自定义")]
-            .into_iter()
-            .map(|(value, label)| {
-                theme::button(format!("curve-mode-{value}"), label, mode == value).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        if let Some(mut curve) = this.curve().cloned() {
-                            curve["mode"] = json!(value);
-                            this.selected_point = None;
-                            this.hover = None;
-                            this.drag = None;
-                            this.apply(CURVE_PATH, curve, cx);
-                        }
-                    }),
-                )
-            })
-            .collect::<Vec<_>>();
-        let mut controls = div()
-            .flex()
-            .flex_col()
-            .items_start()
-            .gap_2()
-            .mt_4()
-            .flex_none()
-            .child(
+        match section.id {
+            SectionId::MouseSensor => mouse_sensor::render(self, profile, window, cx),
+            SectionId::MouseCurve => {
+                let curve = mouse_curve::render(self, profile, window, cx);
+                let rotation = mouse_sensor::render_rotation(self, profile, window, cx);
                 div()
                     .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(theme::toggle("curve-enabled", status).on_click(cx.listener(
-                        move |this, _, _, cx| {
-                            let enabled = this
-                                .curve()
-                                .and_then(|curve| curve.get("state"))
-                                .and_then(Value::as_u64)
-                                .unwrap_or(0)
-                                == 1;
-                            let mut updated = this.curve().cloned().unwrap_or(Value::Null);
-                            updated["state"] = json!(if enabled { 0 } else { 1 });
-                            this.apply(CURVE_PATH, updated, cx);
-                        },
-                    )))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(rgb(theme::TEXT))
-                                    .child("启用动态灵敏度"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(10.))
-                                    .text_color(rgb(theme::MUTED))
-                                    .child("拖动曲线上的控制点调整响应"),
-                            ),
-                    ),
-            );
-        if can_edit {
-            let actions = div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .mt_3()
-                .child(
-                    theme::button("add-curve-point", "＋ 添加控制点", true).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            let point = this
-                                .curve()
-                                .map(|curve| chart::points(curve))
-                                .and_then(|points| {
-                                    points.get(points.len().saturating_sub(2)).copied()
-                                })
-                                .unwrap_or(CurvePoint { x: 20., y: 1. });
-                            this.add_point(
-                                CurvePoint {
-                                    x: point.x + 10.,
-                                    y: point.y,
-                                },
-                                cx,
-                            );
-                        },
-                    )),
-                )
-                .child(
-                    theme::button("remove-curve-point", "删除选中点", false)
-                        .when(self.selected_point.is_none(), |button| button.opacity(0.45))
-                        .on_click(cx.listener(|this, _, _, cx| this.remove_point(cx))),
-                )
-                .child(
-                    theme::button("normalize-curve", "规整到 0.01", false).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            if let Some(curve) = this.curve() {
-                                let result = chart::normalize(curve);
-                                this.apply_curve(result, cx);
-                            }
-                        },
-                    )),
+                    .flex_col()
+                    .gap_4()
+                    .child(curve)
+                    .child(theme::settings_columns(
+                        rotation.into_iter().collect(),
+                        Vec::new(),
+                        window,
+                    ))
+                    .into_any_element()
+            }
+            SectionId::MouseBindings => mouse_custom::render(self, profile, window, cx),
+            SectionId::KeyboardCustom => {
+                let gaming = keyboard_competitive::render_gaming_mode(self, profile, window, cx);
+                let performance =
+                    keyboard_magnetic::render_polling_and_deadzone(self, profile, window, cx);
+                let windows = theme::windows_properties_panel(
+                    "WINDOWS 属性",
+                    &[
+                        ("打开 Windows 键盘属性", "keyboard"),
+                        ("打开 Windows 游戏手柄属性", "joy.cpl"),
+                    ],
+                    window,
+                    cx,
                 );
-            controls = controls.child(actions);
+                let interrupt =
+                    keyboard_competitive::render_interrupt_cards(self, profile, window, cx);
+                let gamepad =
+                    keyboard_competitive::render_gamepad_custom(self, profile, window, cx);
+                let mappings = profile
+                    .get("mappings")
+                    .filter(|value| schema::has_content(value))
+                    .map(|_| {
+                        div().flex().justify_end().child(
+                            gpui_component::button::Button::new("kb-mappings-edit")
+                                .label("按键映射")
+                                .small()
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.commit_inline_edit(window, cx);
+                                    if let Some(mappings) = this
+                                        .profile()
+                                        .and_then(|profile| profile.get("mappings"))
+                                        .cloned()
+                                    {
+                                        drawers::open_json_editor_sheet(
+                                            this,
+                                            "按键映射".into(),
+                                            "/mappings".into(),
+                                            &mappings,
+                                            window,
+                                            cx,
+                                        );
+                                    }
+                                })),
+                        )
+                    });
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .flex_none()
+                    .min_w_0()
+                    .children(mappings)
+                    .child(theme::settings_columns(gaming, performance, window))
+                    .child(theme::settings_columns(vec![windows], interrupt, window))
+                    .child(gamepad)
+                    .into_any_element()
+            }
+            SectionId::KeyboardTrigger => {
+                keyboard_magnetic::render_trigger_section(self, profile, window, cx)
+            }
+            SectionId::Calibration => calibration::render(window, cx),
+            SectionId::LightingPower => lighting_power::render(self, profile, window, cx),
+            SectionId::GenericCore => {
+                generic_fields::render_generic_core(self, profile, window, cx)
+            }
+            SectionId::MetadataAndExtra => {
+                generic_fields::render_metadata_and_extra(self, kind, profile, window, cx)
+            }
         }
-        let hashes = self
-            .document
-            .as_ref()
-            .and_then(|document| document.profile())
-            .map(|profile| {
-                let valid = profile.hash_valid;
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .mt_4()
-                    .px_4()
-                    .py_3()
-                    .flex_none()
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(rgb(theme::LINE))
-                    .bg(rgb(theme::SURFACE))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(div().size(px(7.)).rounded_full().bg(rgb(if valid {
-                                theme::GREEN
-                            } else {
-                                0x9a6300
-                            })))
-                            .child(div().text_size(px(11.)).text_color(rgb(theme::TEXT)).child(
-                                if valid {
-                                    "配置签名有效"
-                                } else {
-                                    "修改后签名待更新"
-                                },
-                            )),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(10.))
-                            .text_color(rgb(theme::MUTED))
-                            .child(format!("{} 个原始控制点", items.len())),
-                    )
-            });
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .child(chart_area)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .mt_3()
-                    .flex_none()
-                    .children(modes),
-            )
-            .child(controls)
-            .when_some(hashes, |element, hashes| element.child(hashes))
-            .when(!can_edit, |element| {
-                element.child(
-                    div()
-                        .mt_3()
-                        .rounded(px(8.))
-                        .border_1()
-                        .border_color(rgb(theme::LINE))
-                        .bg(rgb(theme::SURFACE))
-                        .px_4()
-                        .py_3()
-                        .text_size(px(11.))
-                        .text_color(rgb(theme::MUTED))
-                        .flex_none()
-                        .child("当前为预设曲线。选择自定义模式后即可新增、删除和编辑控制点。"),
-                )
-            })
-            .into_any_element()
-    }
-
-    fn render_overlay(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let overlay = self.overlay.as_ref()?;
-        let body =
-            match overlay {
-                Overlay::Confirm(replace) => {
-                    let action = match replace {
-                        Replace::Open(_) => "打开另一个配置文件",
-                        Replace::Close => "退出编辑器",
-                    };
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_4()
-                        .child(
-                            div()
-                                .text_size(px(17.))
-                                .text_color(rgb(theme::TEXT))
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .child("保存更改？"),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(rgb(theme::MUTED))
-                                .child(format!("当前配置有尚未保存的编辑。继续将{action}。")),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .justify_end()
-                                .gap_2()
-                                .mt_2()
-                                .child(theme::button("cancel-replace", "取消", false).on_click(
-                                    cx.listener(|this, _, window, cx| this.cancel(window, cx)),
-                                ))
-                                .child(
-                                    theme::button("discard-replace", "放弃更改", false).on_click(
-                                        cx.listener(|this, _, window, cx| {
-                                            this.discard_then_replace(window, cx)
-                                        }),
-                                    ),
-                                )
-                                .child(theme::button("save-replace", "保存并继续", true).on_click(
-                                    cx.listener(|this, _, window, cx| {
-                                        this.save_then_replace(window, cx)
-                                    }),
-                                )),
-                        )
-                }
-                Overlay::Edit {
-                    title,
-                    input,
-                    second,
-                    error,
-                    target,
-                } => {
-                    let is_find = matches!(target, Edit::Find);
-                    let label = match target {
-                        Edit::Point(_) => "速度 X",
-                        _ => "值",
-                    };
-                    let mut form = div()
-                        .flex()
-                        .flex_col()
-                        .gap_3()
-                        .child(
-                            div()
-                                .text_size(px(17.))
-                                .text_color(rgb(theme::TEXT))
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .child(title.clone()),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(10.))
-                                .text_color(rgb(theme::MUTED))
-                                .child(label),
-                        )
-                        .child(input.clone());
-                    if let Some(second) = second {
-                        form = form
-                            .child(
-                                div()
-                                    .text_size(px(10.))
-                                    .text_color(rgb(theme::MUTED))
-                                    .child("倍率 Y"),
-                            )
-                            .child(second.clone());
-                    }
-                    if let Some(error) = error {
-                        form = form.child(
-                            div()
-                                .text_size(px(11.))
-                                .text_color(rgb(theme::ERROR))
-                                .child(error.clone()),
-                        );
-                    }
-                    form.child(
-                        div()
-                            .flex()
-                            .justify_end()
-                            .gap_2()
-                            .mt_2()
-                            .child(theme::button("cancel-edit", "取消", false).on_click(
-                                cx.listener(|this, _, window, cx| this.cancel(window, cx)),
-                            ))
-                            .child(
-                                theme::button(
-                                    "accept-edit",
-                                    if is_find { "查找" } else { "应用" },
-                                    true,
-                                )
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| this.accept(window, cx)),
-                                ),
-                            ),
-                    )
-                }
-                Overlay::Hash => {
-                    let (valid, original, computed) = self
-                        .document
-                        .as_ref()
-                        .and_then(|document| document.profile())
-                        .map(|profile| {
-                            (
-                                profile.hash_valid,
-                                profile.original_hash.clone(),
-                                profile.computed_hash.clone(),
-                            )
-                        })
-                        .unwrap_or((false, String::new(), String::new()));
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_3()
-                        .child(
-                            div()
-                                .text_size(px(17.))
-                                .text_color(rgb(theme::TEXT))
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .child("配置签名"),
-                        )
-                        .child(hash_row("文件中记录", original))
-                        .child(hash_row("当前计算值", computed))
-                        .child(
-                            div()
-                                .rounded(px(7.))
-                                .bg(rgb(if valid { theme::SELECTED } else { 0xffeed3 }))
-                                .px_3()
-                                .py_2()
-                                .text_size(px(11.))
-                                .text_color(rgb(if valid { theme::GREEN } else { 0x865300 }))
-                                .child(if valid {
-                                    "当前配置内容与签名一致"
-                                } else {
-                                    "保存时会依据当前配置内容重新计算签名"
-                                }),
-                        )
-                        .child(div().flex().justify_end().mt_2().child(
-                            theme::button("close-hash", "完成", true).on_click(
-                                cx.listener(|this, _, window, cx| this.cancel(window, cx)),
-                            ),
-                        ))
-                }
-                Overlay::Lut => {
-                    let samples = self
-                        .curve()
-                        .and_then(|curve| curve.get("customSensorAccelerations"))
-                        .and_then(Value::as_array)
-                        .cloned()
-                        .unwrap_or_default();
-                    let rows = samples
-                        .iter()
-                        .enumerate()
-                        .map(|(index, value)| {
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .h(px(27.))
-                                .px_3()
-                                .border_b_1()
-                                .border_color(rgb(theme::LINE))
-                                .text_size(px(10.))
-                                .text_color(rgb(theme::TEXT))
-                                .child(format!("{:03}", index + 1))
-                                .child(value.as_f64().map_or_else(
-                                    || value.to_string(),
-                                    |number| format!("{number:.10}"),
-                                ))
-                        })
-                        .collect::<Vec<_>>();
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_3()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .child(
-                                    div()
-                                        .text_size(px(17.))
-                                        .text_color(rgb(theme::TEXT))
-                                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .child("动态采样表"),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(10.))
-                                        .text_color(rgb(theme::MUTED))
-                                        .child(format!("{} 点", samples.len())),
-                                ),
-                        )
-                        .child({
-                            let table = div()
-                                .id("lut-table-scroll")
-                                .flex()
-                                .flex_col()
-                                .h(px(360.))
-                                .overflow_y_scroll()
-                                .rounded(px(7.));
-                            table
-                                .border_1()
-                                .border_color(rgb(theme::LINE))
-                                .children(rows)
-                        })
-                        .child(div().flex().justify_end().child(
-                            theme::button("close-lut", "关闭", true).on_click(
-                                cx.listener(|this, _, window, cx| this.cancel(window, cx)),
-                            ),
-                        ))
-                }
-            };
-        Some(
-            div()
-                .absolute()
-                .top_0()
-                .right_0()
-                .bottom_0()
-                .left_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .p_6()
-                .bg(rgba(0x00000066))
-                .occlude()
-                .child(
-                    div()
-                        .w(px(510.))
-                        .max_h_full()
-                        .flex()
-                        .flex_col()
-                        .gap_4()
-                        .p_5()
-                        .rounded(px(12.))
-                        .border_1()
-                        .border_color(rgb(theme::LINE))
-                        .bg(rgb(theme::SURFACE))
-                        .shadow_lg()
-                        .child(body),
-                )
-                .into_any_element(),
-        )
     }
 }
 
 impl Render for Editor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let overlay = self.render_overlay(cx);
+        if self.key_capture.is_some()
+            && (!self.focus.is_focused(window) || !window.is_window_active())
+        {
+            self.key_capture = None;
+        }
+        let titlebar = chrome::render_titlebar(self, window, cx);
+        let status_bar = chrome::render_status_bar(self);
+
+        let workspace: AnyElement =
+            if let Some(profile) = self.document.as_mut().and_then(Document::profile_snapshot) {
+                let kind = self.device_kind();
+                let sections = self.sections();
+                let active = sections
+                    .iter()
+                    .find(|section| section.id == self.active_section)
+                    .or_else(|| sections.first());
+                if let Some(section) = active {
+                    self.active_section = section.id;
+                }
+                let tabs = chrome::render_module_tabs(self, &sections, cx);
+                let page = if let Some(section) = active {
+                    let body = self.render_section_body(section, kind, &profile, window, cx);
+                    let deck = div()
+                        .id(format!("module-page-{}", section.number))
+                        .flex_1()
+                        .min_h_0()
+                        .min_w_0()
+                        .overflow_y_scroll()
+                        .track_scroll(&self.scroll)
+                        .px_6()
+                        .py_5()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .w_full()
+                                .max_w(px(1280.))
+                                .mx_auto()
+                                .child(body),
+                        );
+                    div()
+                        .relative()
+                        .flex()
+                        .flex_1()
+                        .min_h_0()
+                        .min_w_0()
+                        .child(deck)
+                        .vertical_scrollbar(&self.scroll)
+                        .into_any_element()
+                } else {
+                    div().flex_1().into_any_element()
+                };
+
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .bg(rgb(theme::BG_CANVAS))
+                    .child(tabs)
+                    .child(page)
+                    .into_any_element()
+            } else {
+                empty::render_empty_state(self, cx)
+            };
+
         div()
             .key_context("Editor")
             .track_focus(&self.focus)
             .flex()
             .flex_col()
             .size_full()
-            .bg(rgb(theme::BG))
-            .text_color(rgb(theme::TEXT))
-            .on_action(cx.listener(Self::on_open))
-            .on_action(cx.listener(Self::on_save))
-            .on_action(cx.listener(Self::on_export))
-            .on_action(cx.listener(Self::on_undo))
-            .on_action(cx.listener(Self::on_redo))
-            .on_action(cx.listener(Self::on_find))
-            .on_action(cx.listener(Self::on_accept))
-            .on_action(cx.listener(Self::on_cancel))
-            .on_action(cx.listener(Self::on_remove_point))
-            .on_action(cx.listener(Self::on_next_focus))
-            .on_action(cx.listener(Self::on_previous_focus))
+            .bg(rgb(theme::BG_CANVAS))
+            .text_color(rgb(theme::TEXT_PRIMARY))
+            .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
+                if this.key_capture.take().is_some() {
+                    cx.notify();
+                }
+            }))
+            .on_modifiers_changed(cx.listener(|this, _, window, cx| {
+                if !this.focus.is_focused(window) {
+                    return;
+                }
+                if let Some(capture) = &mut this.key_capture {
+                    let states = keyboard_competitive::special_key_states();
+                    let pressed = states
+                        .iter()
+                        .zip(capture.special_keys)
+                        .position(|(now, before)| *now && !before);
+                    capture.special_keys = states;
+                    if capture.finished {
+                        cx.stop_propagation();
+                    } else if let Some(index) = pressed {
+                        this.accept_recorded_key(
+                            keyboard_competitive::SPECIAL_KEYS[index].into(),
+                            window,
+                            cx,
+                        );
+                        cx.stop_propagation();
+                    }
+                }
+            }))
+            .on_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, _, cx| {
+                if let Some(capture) = &mut this.key_capture
+                    && capture.held_key.as_deref() == Some(event.keystroke.key.as_str())
+                {
+                    if capture.finished {
+                        this.key_capture = None;
+                    } else {
+                        capture.held_key = None;
+                    }
+                    cx.stop_propagation();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &Open, window, cx| this.open_picker(window, cx)))
+            .on_action(cx.listener(|this, _: &Save, window, cx| {
+                if this.document.is_some() {
+                    this.save(false, window, cx);
+                } else {
+                    this.open_picker(window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &Export, window, cx| this.save(true, window, cx)))
+            .on_action(cx.listener(|this, _: &Undo, window, cx| this.history(false, window, cx)))
+            .on_action(cx.listener(|this, _: &Redo, window, cx| this.history(true, window, cx)))
+            .on_action(cx.listener(|this, _: &Find, window, cx| {
+                if this.profile().is_some() {
+                    drawers::open_search_sheet(this, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &Cancel, window, cx| {
+                this.cancel_inline_edit(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &RemovePoint, window, cx| {
+                this.remove_point(window, cx);
+            }))
+            .on_action(cx.listener(|_, _: &NextFocus, window, cx| window.focus_next(cx)))
+            .on_action(cx.listener(|_, _: &PreviousFocus, window, cx| window.focus_prev(cx)))
             .on_drop::<ExternalPaths>(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 if let Some(path) = paths.paths().first() {
                     this.request_open(path.clone(), window, cx);
                 }
             }))
-            .child(self.render_titlebar(cx))
-            .child(self.render_toolbar(cx))
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_h_0()
-                    .child(self.render_sidebar(cx))
-                    .child(self.render_workspace(window, cx)),
-            )
-            .when_some(overlay, |element, overlay| element.child(overlay))
+            .child(titlebar)
+            .child(workspace)
+            .child(status_bar)
     }
 }
 
-fn brand_mark() -> impl IntoElement {
-    img("app-icon.ico").size(px(24.))
-}
-
-fn brand_mark_large() -> impl IntoElement {
-    img("app-icon.ico").size(px(64.))
-}
-
-fn window_control(
-    id: &'static str,
-    glyph: &'static str,
-    area: WindowControlArea,
-) -> impl IntoElement {
-    let control = div()
-        .id(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .w(px(32.))
-        .h_full()
-        .text_size(px(15.))
-        .text_color(rgb(theme::MUTED))
-        .cursor_pointer()
-        .hover(|style| style.bg(rgb(theme::RAISED)).text_color(rgb(theme::TEXT)))
-        .active(|style| style.bg(rgb(0xd4d4d4)))
-        .window_control_area(area)
-        .child(glyph);
-    control
-}
-
-fn sidebar_heading(text: &'static str) -> impl IntoElement {
-    div()
-        .text_size(px(9.))
-        .text_color(rgb(theme::MUTED))
-        .mb_2()
-        .px_2()
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .child(text)
-}
-
-fn hash_row(label: &'static str, value: String) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .rounded(px(7.))
-        .border_1()
-        .border_color(rgb(theme::LINE))
-        .bg(rgb(theme::BG))
-        .p_3()
-        .child(
-            div()
-                .text_size(px(10.))
-                .text_color(rgb(theme::MUTED))
-                .child(label),
-        )
-        .child(
-            div()
-                .text_size(px(11.))
-                .text_color(rgb(theme::TEXT))
-                .child(value),
-        )
-}
-
-fn find_field(profile: &Value, parent: &str, query: &str) -> Option<(usize, String)> {
-    fn visit(value: &Value, parent: &str, query: &str) -> Option<String> {
-        for (key, value) in field::entries(value) {
-            if matches!(key.as_str(), "customSensorAccelerations" | "points") {
-                continue;
-            }
-            let path = field::child_path(parent, &key);
-            if key.to_lowercase().contains(query)
-                || field::label(&key).to_lowercase().contains(query)
-            {
-                return Some(path);
-            }
-            if let Some(hit) = visit(value, &path, query) {
-                return Some(hit);
-            }
-        }
-        None
+impl Focusable for Editor {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
     }
-    for (key, value) in field::entries(profile) {
-        let section = field::section(&key, value);
-        let path = field::child_path(parent, &key);
-        if key.to_lowercase().contains(query) || field::label(&key).to_lowercase().contains(query) {
-            return Some((section, path));
-        }
-        if let Some(hit) = visit(value, &path, query) {
-            return Some((section, hit));
-        }
-    }
-    None
 }

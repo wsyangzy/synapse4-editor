@@ -35,3 +35,4 @@ Thumbs.db
 *.synapse4.bak
 tmp/
 .tmp/
+.superpowers/
