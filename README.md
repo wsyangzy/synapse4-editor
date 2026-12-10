@@ -1,10 +1,8 @@
-<p align="center">
-  <img src="src-tauri/icons/app.svg" width="88" height="88" alt="synapse4-editor 应用图标">
-</p>
+# synapse4-editor
 
-<h1 align="center">synapse4-editor</h1>
+![synapse4-editor 应用图标](docs/screenshots/app-icon.png)
 
-<p align="center">在 Windows 上离线查看、编辑和导出 Razer Synapse 4 配置。</p>
+**在 Windows 上离线查看、编辑和导出 Razer Synapse 4 配置。**
 
 synapse4-editor 使用 **Rust 和 GPUI** 构建原生桌面界面。打开驱动导出的 `.synapse4` 配置，即可切换配置组，调整鼠标或键盘参数，再将结果保存到原文件或导出为副本。
 
@@ -26,7 +24,7 @@ synapse4-editor 使用 **Rust 和 GPUI** 构建原生桌面界面。打开驱动
 
 ### 启动页
 
-<img src="docs/screenshots/start.png" width="640" alt="synapse4-editor 启动页，提供选择配置文件和拖放入口">
+![synapse4-editor 启动页，提供选择配置文件和拖放入口](docs/screenshots/start.png)
 
 ## 功能
 
@@ -69,7 +67,7 @@ cargo build --release --locked -p synapse4-editor
 
 - 桌面入口、窗口交互和设备面板位于 `src-gpui/`。 [桌面应用源码](src-gpui/)
 - 配置编解码、Profile MD5 和曲线采样算法位于 `crates/synapse4-core/`。 [核心库源码](crates/synapse4-core/)
-- README 使用应用图标的 SVG 源文件，Windows 可执行文件内嵌 ICO 图标。 [SVG 图标](src-tauri/icons/app.svg) · [ICO 图标](src-tauri/icons/icon.ico)
+- Windows 可执行文件内嵌项目应用图标，README 使用同一图标的 PNG 预览。 [PNG 图标](docs/screenshots/app-icon.png) · [ICO 图标](src-tauri/icons/icon.ico) · [SVG 矢量源文件](src-tauri/icons/app.svg)
 
 使用以下命令运行核心库及应用测试。
 
