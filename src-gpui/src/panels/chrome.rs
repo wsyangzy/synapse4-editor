@@ -1,16 +1,18 @@
 use gpui::{
-    AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, WindowControlArea,
-    div, img, prelude::FluentBuilder as _, px, rgb, rgba,
+    Anchor, AnyElement, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    MouseButton, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window,
+    WindowControlArea, div, img, prelude::FluentBuilder as _, px, rgb, rgba,
 };
 use gpui_component::{
     Disableable as _, IconName, Sizable as _, TitleBar,
     button::{Button, ButtonVariants as _},
+    popover::Popover,
 };
+use serde_json::Value;
 
 use crate::{
     device::{self, DeckSection, DeviceKind, SectionId},
-    document::profile_name,
+    document::{ParameterChange, profile_name},
     editor::Editor,
     panels::drawers,
     theme,
@@ -28,6 +30,30 @@ pub fn render_titlebar(
     let can_undo = editor.document.as_ref().is_some_and(|d| d.can_undo());
     let can_redo = editor.document.as_ref().is_some_and(|d| d.can_redo());
     let undo_len = editor.document.as_ref().map_or(0, |d| d.undo_len());
+    let parameter_changes = if dirty {
+        editor
+            .document
+            .as_ref()
+            .map(|doc| doc.parameter_changes())
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let profile_names = if dirty {
+        editor
+            .document
+            .as_ref()
+            .map(|doc| {
+                doc.current
+                    .profiles
+                    .iter()
+                    .map(|profile| profile_name(profile).to_owned())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let hash_valid = editor
         .document
         .as_ref()
@@ -75,19 +101,11 @@ pub fn render_titlebar(
             )
         })
         .when(dirty, |row| {
-            row.child(
-                div()
-                    .px(px(6.))
-                    .py(px(1.))
-                    .rounded(px(3.))
-                    .bg(rgba(0xf59e0b22))
-                    .border_1()
-                    .border_color(rgba(0xf59e0b55))
-                    .text_size(px(10.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(theme::CURVE_AMBER))
-                    .child("未保存"),
-            )
+            row.child(render_parameter_changes_popover(
+                parameter_changes,
+                profile_names,
+                cx.entity(),
+            ))
         });
 
     let profiles = editor.document.as_ref().map(|doc| {
@@ -279,6 +297,223 @@ pub fn render_titlebar(
                 .child(actions),
         )
         .into_any_element()
+}
+
+fn render_parameter_changes_popover(
+    changes: Vec<ParameterChange>,
+    profile_names: Vec<String>,
+    editor: Entity<Editor>,
+) -> Popover {
+    let change_count = changes.len();
+    let profile_count = profile_names.len();
+    let trigger = Button::new("tb-unsaved-changes-trigger")
+        .label(format!("未保存 · {change_count}"))
+        .xsmall()
+        .ghost()
+        .text_color(rgb(theme::CURVE_AMBER))
+        .bg(rgba(0xf59e0b22))
+        .border_1()
+        .border_color(rgba(0xf59e0b55));
+
+    Popover::new("tb-unsaved-changes")
+        .anchor(Anchor::TopLeft)
+        .trigger(trigger)
+        .content(move |_, _, cx| {
+            let popover = cx.entity();
+            let rows = changes
+                .iter()
+                .enumerate()
+                .map(|(index, change)| {
+                    let title = parameter_title(change);
+                    let summary = parameter_value_summary(change);
+                    let profile_name = profile_names
+                        .get(change.profile_index)
+                        .cloned()
+                        .unwrap_or_else(|| "配置方案".to_owned());
+                    let pointer = change.pointer.clone();
+                    let top_key = pointer_top_key(&pointer);
+                    let profile_index = change.profile_index;
+                    let editor = editor.clone();
+                    let popover = popover.clone();
+
+                    Button::new(format!("tb-unsaved-change-{index}"))
+                        .w_full()
+                        .h_auto()
+                        .px_2()
+                        .py_2()
+                        .ghost()
+                        .justify_start()
+                        .hover(|style| style.bg(rgb(theme::BG_HOVER)))
+                        .on_click(move |_, window, cx| {
+                            let _ = popover.update(cx, |state, popover_cx| {
+                                state.dismiss(window, popover_cx);
+                            });
+                            let _ = editor.update(cx, |editor, editor_cx| {
+                                if editor
+                                    .document
+                                    .as_ref()
+                                    .is_some_and(|doc| doc.selected != profile_index)
+                                {
+                                    editor.select_profile(profile_index, window, editor_cx);
+                                }
+                                editor.jump_to_pointer(
+                                    &top_key,
+                                    pointer.clone(),
+                                    window,
+                                    editor_cx,
+                                );
+                            });
+                        })
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .w_full()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap_2()
+                                        .w_full()
+                                        .child(
+                                            div()
+                                                .min_w_0()
+                                                .flex_1()
+                                                .truncate()
+                                                .text_size(px(12.))
+                                                .text_color(rgb(theme::TEXT_PRIMARY))
+                                                .child(title),
+                                        )
+                                        .when(profile_count > 1, |row| {
+                                            row.child(
+                                                div()
+                                                    .flex_none()
+                                                    .text_size(px(10.))
+                                                    .text_color(rgb(theme::TEXT_MUTED))
+                                                    .child(profile_name),
+                                            )
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .font_family("Cascadia Mono")
+                                        .text_size(px(10.5))
+                                        .text_color(rgb(theme::TEXT_SECONDARY))
+                                        .child(summary),
+                                ),
+                        )
+                })
+                .collect::<Vec<_>>();
+
+            div()
+                .w(px(360.))
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .px_1()
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(theme::TEXT_PRIMARY))
+                                .child("待保存的参数"),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(10.5))
+                                .text_color(rgb(theme::CURVE_AMBER))
+                                .child(format!("{change_count} 项")),
+                        ),
+                )
+                .child(
+                    div()
+                        .id("tb-unsaved-change-list")
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .max_h(px(360.))
+                        .overflow_y_scroll()
+                        .children(rows),
+                )
+        })
+}
+
+fn parameter_title(change: &ParameterChange) -> String {
+    let key = change
+        .pointer
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .replace("~1", "/")
+        .replace("~0", "~");
+    let fallback = Value::Null;
+    let value = change
+        .after
+        .as_ref()
+        .or(change.before.as_ref())
+        .unwrap_or(&fallback);
+    let metadata = crate::schema::describe(&change.pointer, &key, value);
+    if metadata.title.is_empty() {
+        key
+    } else {
+        metadata.title.to_owned()
+    }
+}
+
+fn parameter_value_summary(change: &ParameterChange) -> String {
+    match (&change.before, &change.after) {
+        (Some(Value::Array(before)), Some(Value::Array(after))) => {
+            format!("{} 项 → 已修改 {} 项", before.len(), after.len())
+        }
+        (Some(Value::Object(before)), Some(Value::Object(after))) => {
+            format!("{} 项 → 已修改 {} 项", before.len(), after.len())
+        }
+        (before, after) => format!(
+            "{} → {}",
+            value_summary(before.as_ref()),
+            value_summary(after.as_ref())
+        ),
+    }
+}
+
+fn value_summary(value: Option<&Value>) -> String {
+    let Some(value) = value else {
+        return "未设置".to_owned();
+    };
+    match value {
+        Value::Null => "null".to_owned(),
+        Value::Array(items) => format!("{} 项", items.len()),
+        Value::Object(fields) => format!("{} 项", fields.len()),
+        Value::String(value) => truncate_value(value),
+        _ => value.to_string(),
+    }
+}
+
+fn truncate_value(value: &str) -> String {
+    let mut characters = value.chars();
+    let preview = characters.by_ref().take(36).collect::<String>();
+    if characters.next().is_some() {
+        format!("{preview}…")
+    } else {
+        preview
+    }
+}
+
+fn pointer_top_key(pointer: &str) -> String {
+    pointer
+        .strip_prefix('/')
+        .and_then(|path| path.split('/').next())
+        .unwrap_or_default()
+        .replace("~1", "/")
+        .replace("~0", "~")
 }
 
 pub fn render_module_tabs(
