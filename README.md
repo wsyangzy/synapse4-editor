@@ -1,64 +1,80 @@
-# synapse4-editor
+<p align="center">
+  <img src="src-tauri/icons/app.svg" width="88" height="88" alt="synapse4-editor 应用图标">
+</p>
 
-基于 **Rust + GPUI + gpui-component** 的 Windows 原生桌面编辑器，用于离线查看、编辑和导出 Razer Synapse 4 `.synapse4` 配置文件。桌面界面由 GPUI 直接绘制，不依赖 WebView2 或浏览器运行时。
+<h1 align="center">synapse4-editor</h1>
+
+<p align="center">在 Windows 上离线查看、编辑和导出 Razer Synapse 4 配置。</p>
+
+synapse4-editor 使用 **Rust 和 GPUI** 构建原生桌面界面。打开驱动导出的 `.synapse4` 配置，即可切换配置组，调整鼠标或键盘参数，再将结果保存到原文件或导出为副本。
+
+## 界面预览
+
+以下截图来自 Windows 上运行的 GPUI 编辑器，使用仓库自带的鼠标和键盘配置样本。
+
+### 鼠标性能
+
+![Razer Viper V3 Pro 性能页，显示鼠标轮询率和 DPI 调整控件](docs/screenshots/mouse-performance.png)
+
+### 键盘触发
+
+![Razer Huntsman V3 HE 磁轴键盘的触发页，选中 W 键后显示逐键触发行程](docs/screenshots/keyboard-trigger.png)
+
+### 动态灵敏度曲线
+
+![Razer Viper V3 Pro 高级页，显示自定义动态灵敏度曲线与控制点](docs/screenshots/dynamic-sensitivity.png)
+
+### 启动页
+
+<img src="docs/screenshots/start.png" width="640" alt="synapse4-editor 启动页，提供选择配置文件和拖放入口">
 
 ## 功能
 
-- **驱动式顶部分页**。鼠标菜单为「自定义 / 性能 / 电源 / 校准 / 高级」，键盘菜单为「自定义 / 触发 / 灯光」。设备型号在菜单上方居中，当前页使用绿色胶囊。每页统一纵向滚动，设置卡片在宽窗口中分为双列，较窄窗口中改为单列。工具栏「原始配置」提供全部字段的编辑入口。
-- **鼠标性能与高级设置**。性能页提供独立的 X/Y DPI 输入与滑杆、多档位参数、有线/无线/游戏内轮询率和灵敏度匹配。高级页提供动态灵敏度曲线、控制点精调表及鼠标旋转设置。自定义页展示产品按键标签、当前层映射列表与 LED 模式原始编号，电源和校准使用各自分页。
-- **键盘自定义与逐键触发**。触发页提供键盘图例、标准与 Hypershift 层切换，支持单选、多选、全选和清空。未保存逐键行程时继承 Profile 默认值，字段缺失时使用 1.2 mm，查看键位不会修改文件。键盘边框内的纵向滑杆从顶部 0.1 mm 到底部 4.0 mm，绿色轨道从上向下填充，编辑时为默认键位生成逐键配置，已有两个原始刻度按每键差值联动平移并限制在有效范围。快速触发支持逐键与多选开关，依据 `rapidTrigger` 对象存在与否读写启用状态，新开启使用 0.4 mm 灵敏度。勾选「独立的上收/下击灵敏度」后显示第二条同类滑杆，连续快速触发使用全局开关。键帽区分已保存行程、快速触发和 SNAP TAP。SNAP TAP 与双键敲击优先支持点击键位后直接按键录入，并转换为 `KEY_*` 配置值；SNAP FLEX 的非空键位结构仍需驱动导出样本确认。自定义页将游戏模式与轮询率、死区并排，WINDOWS 属性与宏中断并排，手柄输入、映射和测试说明合并到默认折叠的整宽区域，顶部提供映射 JSON 入口。
-- **配置切换与滚动重绘**。右上角配置组接收点击，切换时保留当前分页、键盘层与选键，刷新目标配置的控件状态。滚动复用只读配置快照与修改状态，原始字段详情按需生成，页面即时显示。
-- **实时签名与右侧抽屉工具**：根据曲线控制点重算 250 点硬件采样表与 Profile MD5，右侧滑出抽屉提供 MD5 签名校验与一键复制、250 点采样表浏览、`Ctrl+K` 全局中英文配置检索定位与复杂字段 JSON 编辑。
-- **文件安全保护**：支持打开、拖放、保存与导出配置，覆盖保存自动创建 `.bak` 备份，未保存关闭弹出确认对话框。打开配置时点击窗口右上角 × 会关闭配置并返回初始页，在初始页再次点击 × 退出程序。
+- **鼠标参数**。调整 DPI、独立 X/Y 灵敏度、DPI 档位、轮询率、动态灵敏度曲线以及鼠标旋转。设备面板也提供按键映射、电源和校准相关配置。
+- **键盘参数**。通过键盘图例选择一枚或多枚按键，调整触发行程和快速触发，切换标准与 Hypershift 层。SNAP TAP 和双键敲击优先支持直接按键录入。
+- **配置组与原始字段**。在顶栏切换 Profile，使用「原始配置」查看和编辑字段。支持中英文查找、撤销和重做。
+- **数据校验**。在工具栏查看 Profile MD5 校验结果和 250 点硬件采样表。调整动态灵敏度曲线时会重算采样表，保存或导出时会重新计算 Profile MD5。
 
-## 开发
+## 打开与保存
 
-需要 Windows MSVC 工具链与 Windows SDK。Rust 工具链版本由根目录的 `rust-toolchain.toml` 固定。
+1. 点击「打开配置文件」或按 `Ctrl+O`。也可把 `.synapse4` 文件拖进窗口，或打开采用相同封装格式的 `.json` 文件。
+2. 在设备分页中修改参数。用 `Ctrl+K` 搜索配置项，或通过顶栏的「原始配置」编辑字段。
+3. 按 `Ctrl+S` 保存到原文件，覆盖时自动创建 `.bak` 备份。按 `Ctrl+Shift+S` 选择路径，导出 `.synapse4` 副本。
+4. 打开配置时，点击右上角 × 会关闭当前配置并返回启动页。有未保存的改动时，可以保存、放弃或取消关闭。在启动页点击 × 会退出程序。
 
-```powershell
-cargo run -p synapse4-editor
-cargo run -p synapse4-editor -- fixtures/synapse4/mouse/v3p_1600×0.175.synapse4
-```
+## 运行与构建
 
-运行核心库与 GPUI 应用测试：
+从源码构建需要 Windows MSVC 工具链和 Windows SDK。仓库用 `rust-toolchain.toml` 固定 Rust 工具链。在仓库根目录运行以下命令。 [工具链配置](rust-toolchain.toml)
 
 ```powershell
-cargo test --workspace
+cargo run --locked -p synapse4-editor
+cargo run --locked -p synapse4-editor -- "fixtures/synapse4/mouse/v3p_1600×0.175.synapse4"
 ```
 
-## Windows 可执行文件
+使用以下命令生成 Windows 可执行文件。
 
 ```powershell
-cargo build --release -p synapse4-editor
+cargo build --release --locked -p synapse4-editor
 ```
 
-生成的单文件程序位于 `target/release/synapse4-editor.exe`。当前仅构建可执行文件，不生成 NSIS 或 MSI 安装包。运行程序不需要 Rust、Node.js、pnpm 或 WebView2。
+构建产物位于 `target/release/synapse4-editor.exe`，可直接双击运行。程序使用原生桌面界面，运行环境为 Windows x64。
 
-应用图标来自 `src-tauri/icons/icon.ico`，当前 GPUI 启动诊断日志写入 `%LOCALAPPDATA%\io.synapse4.editor\logs\startup.log`；该目录不可写时回退到 `%TEMP%\io.synapse4.editor\logs\startup.log`。
+启动日志默认写入 `%LOCALAPPDATA%\io.synapse4.editor\logs\startup.log`，该目录不可写时使用 `%TEMP%\io.synapse4.editor\logs\startup.log`。
 
-## 手动修改配置
+## 配置样本
 
-Profile 的 `payload` 是 Base64 编码的 JSON，`hash` 是按对象键递归排序后计算的 MD5。修改动态灵敏度控制点后，编辑器会同步重算 `customSensorAccelerations` 采样表，保存或导出时会重新计算 Profile MD5。
+仓库提供 Razer Viper V3 Pro 鼠标和 Razer Huntsman V3 HE Magnetic 8KHz 键盘的配置样本。 [鼠标样本](fixtures/synapse4/mouse/) · [键盘样本](fixtures/synapse4/keyboard/)
 
-Razer Synapse 4 官方客户端的导入及设备参数生效由用户自行验证。
+## 开发与验证
 
-## 界面复刻与手动验收
+- 桌面入口、窗口交互和设备面板位于 `src-gpui/`。 [桌面应用源码](src-gpui/)
+- 配置编解码、Profile MD5 和曲线采样算法位于 `crates/synapse4-core/`。 [核心库源码](crates/synapse4-core/)
+- README 使用应用图标的 SVG 源文件，Windows 可执行文件内嵌 ICO 图标。 [SVG 图标](src-tauri/icons/app.svg) · [ICO 图标](src-tauri/icons/icon.ico)
 
-界面参考位于 `fixtures/synapse4/driver_interface/`。产品、接收器与鼠标旋转插图从这些参考截图裁取，插图为静态示意。当前实现中，鼠标产品标签打开当前层映射列表，LED 与灯效沿用文件中的模式编号。部分游戏模式选项和鼠标硬件校准等缺少可确认导出字段的项目显示禁用控件或驱动操作说明。快速触发启用状态根据较新驱动导出与截图对应关系实现，关闭时移除对象，再次开启采用 0.4 mm 默认值，保存文件的驱动导入及生效待用户确认。键盘的 `calibratedKeys` 数据通过原始配置查看与编辑。
+使用以下命令运行核心库及应用测试。
 
-本轮按用户要求仅做编译验证，界面展示、实际操作、流畅度和驱动导入由用户手动确认。逐页检查项与已知差异见[驱动界面复刻与手动验收清单](docs/superpowers/plans/2026-12-04-gpui-hardware-ui.md#2026-12-08-驱动界面复刻手动验收)，流畅度和弹层检查见[性能调整手动验收](docs/superpowers/plans/2026-12-04-gpui-hardware-ui.md#2026-12-09-性能调整手动验收)，本轮默认键位、行程方向和布局检查见[触发行程与键位状态手动验收](docs/superpowers/plans/2026-12-04-gpui-hardware-ui.md#2026-12-09-触发行程与键位状态手动验收)，键位按键录入与应用名称检查见[键位录入与应用名称手动验收](docs/superpowers/plans/2026-12-04-gpui-hardware-ui.md#2026-12-09-键位录入与应用名称手动验收)。
-
-## 当前实现目录
-
-```text
-synapse4-editor/
-├── Cargo.toml
-├── rust-toolchain.toml
-├── crates/
-│   └── synapse4-core/    # 配置协议、MD5 与曲线算法
-├── src-gpui/             # GPUI 原生桌面应用
-├── src-tauri/            # 共享文件服务、启动日志和 Windows 图标资源
-└── fixtures/synapse4/   # 鼠标与键盘配置样本
+```powershell
+cargo test --workspace --locked
 ```
 
-`docs/plans/2026-12-01-tauri-synapse4-editor.md` 记录先前的 Tauri/React 开发过程，当前桌面程序入口为 `src-gpui`。
+部分硬件校准和游戏模式选项受导出字段覆盖范围限制，界面提供操作说明或禁用控件。SNAP FLEX 的非空键位结构仍待驱动导出样本确认。完整的窗口交互、保存与导出流程，以及导出的配置在 Razer Synapse 4 中的导入和设备生效，需要在 Windows 与对应设备上手动验证。 [手动验收清单](docs/superpowers/plans/2026-12-04-gpui-hardware-ui.md#2026-12-08-驱动界面复刻手动验收)
